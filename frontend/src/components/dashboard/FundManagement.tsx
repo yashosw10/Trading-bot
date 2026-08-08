@@ -55,7 +55,6 @@ export default function FundManagement({ defaultCurrency }: { defaultCurrency: C
           <label className="text-sm font-medium text-neutral-600 dark:text-neutral-300">Amount</label>
           <input
             type="number"
-            min={1}
             step={100}
             value={amount}
             onChange={(e) => setAmount(Number(e.target.value))}

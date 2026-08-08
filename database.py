@@ -196,9 +196,9 @@ async def init_db():
             pass
             
         # Initialize virtual balances if not exists
-        await db.execute('INSERT OR IGNORE INTO wallet_paper (currency, balance) VALUES ("USD", 10000.0)')
-        await db.execute('INSERT OR IGNORE INTO wallet_paper (currency, balance) VALUES ("INR", 830000.0)') # ~10k USD
-        await db.execute('INSERT OR IGNORE INTO wallet_paper (currency, balance) VALUES ("EUR", 9200.0)')   # ~10k USD
+        await db.execute('INSERT OR IGNORE INTO wallet_paper (currency, balance) VALUES ("USD", 0.0)')
+        await db.execute('INSERT OR IGNORE INTO wallet_paper (currency, balance) VALUES ("INR", 0.0)')
+        await db.execute('INSERT OR IGNORE INTO wallet_paper (currency, balance) VALUES ("EUR", 0.0)')
         
         await db.commit()
     logger.info("Database initialized with default balances and bot_config.")
@@ -247,7 +247,7 @@ async def add_balance(currency: str, amount: float, mode: str = 'paper'):
     async with get_db_conn() as db:
         await db.execute(f'''
             INSERT INTO wallet_{_safe_mode(mode)} (currency, balance) VALUES (?, ?)
-            ON CONFLICT(currency) DO UPDATE SET balance = balance + excluded.balance
+            ON CONFLICT(currency) DO UPDATE SET balance = MAX(0, balance + excluded.balance)
         ''', (currency, amount))
         await db.commit()
 

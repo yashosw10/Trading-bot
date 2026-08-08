@@ -18,7 +18,7 @@ export default function EquityCurve() {
     queryFn: api.getTrades
   });
 
-  const INITIAL_BALANCE = config?.starting_balance || 10000;
+  const INITIAL_BALANCE = config?.starting_balance ?? 0;
 
   const chartData = useMemo(() => {
     if (!trades || trades.length === 0) return [];

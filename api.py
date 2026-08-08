@@ -212,7 +212,7 @@ class AddFundsRequest(BaseModel):
 async def add_funds(req: AddFundsRequest, request: Request):
     from fastapi import HTTPException
     import math
-    if math.isnan(req.amount) or math.isinf(req.amount) or req.amount <= 0 or req.amount > 1_000_000_000:
+    if math.isnan(req.amount) or math.isinf(req.amount) or req.amount > 1_000_000_000:
         raise HTTPException(status_code=400, detail="Invalid amount")
         
     if req.currency not in ['USD', 'INR', 'EUR']:
