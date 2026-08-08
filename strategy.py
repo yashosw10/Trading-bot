@@ -216,10 +216,11 @@ class StrategyEngine:
         from datetime import datetime, timezone
         return datetime.now(timezone.utc)
 
-    def __init__(self, data_queue: asyncio.Queue, order_queue: asyncio.Queue):
+    def __init__(self, data_queue: asyncio.Queue, order_queue: asyncio.Queue, user_id: int):
         self.data_queue    = data_queue
         self.order_queue   = order_queue
         self.fiat_currency = 'USD'
+        self.user_id = user_id
 
         self.states: dict[str, SymbolState] = {}
         self.bot_halted       = False
@@ -507,7 +508,7 @@ class StrategyEngine:
         Each sell is staggered by PANIC_SELL_STAGGER_S to reduce slippage.
         """
         self.is_panic_selling = True
-        config = await database.get_bot_config()
+        config = await database.get_bot_config(self.user_id)
         active_mode = config.get("mode", "paper")
         
         positions = await database.get_all_positions(active_mode)
@@ -550,7 +551,7 @@ class StrategyEngine:
     # ══════════════════════════════════════════
     async def _sync_starting_balance(self, active_mode: str):
         """Fetches the current wallet balance to establish the daily baseline."""
-        self.starting_balance = await database.get_balance(self.fiat_currency, mode=active_mode)
+        self.starting_balance = await database.get_balance(self.fiat_currency, self.user_id, mode=active_mode)
         if active_mode == "live":
             try:
                 from exchange import CoinDCXClient
@@ -639,7 +640,7 @@ class StrategyEngine:
     async def start(self, shutdown_event: asyncio.Event):
         logger.info("Starting Volatility-Adjusted DCA Hybrid Engine (v3 — merged)...")
 
-        config = await database.get_bot_config()
+        config = await database.get_bot_config(self.user_id)
         active_mode = config.get("mode", "paper")
         
         await self._sync_starting_balance(active_mode)
@@ -659,7 +660,7 @@ class StrategyEngine:
 
         # ── Hydrate all SymbolStates on boot ──────────────────────────
         import json
-        saved_states = await database.get_all_strategy_states()
+        saved_states = await database.get_all_strategy_states(self.user_id)
         for sym, st_json in saved_states.items():
             state = SymbolState()
             try:
@@ -672,7 +673,7 @@ class StrategyEngine:
         async def _macro_loop():
             while not shutdown_event.is_set():
                 try:
-                    config = await database.get_bot_config()
+                    config = await database.get_bot_config(self.user_id)
                     if config.get("auto_tune_enabled"):
                         symbols = config.get("symbols", [])
                         await self._update_macro_regimes(symbols)
@@ -683,7 +684,7 @@ class StrategyEngine:
         async def _volume_loop():
             while not shutdown_event.is_set():
                 try:
-                    config = await database.get_bot_config()
+                    config = await database.get_bot_config(self.user_id)
                     if config.get("auto_tune_enabled"):
                         symbols = config.get("symbols", [])
                         await self._update_volume_profiles(symbols)
@@ -698,14 +699,14 @@ class StrategyEngine:
             try:
                 now_utc = self._now()
                 if now_utc.date() > self.last_balance_reset_day:
-                    config = await database.get_bot_config()
+                    config = await database.get_bot_config(self.user_id)
                     active_mode = config.get("mode", "paper")
                     logger.info(f"Rolling 24h UTC window reset: updating starting_balance and peak_equity for {now_utc.date()}.")
                     await self._sync_starting_balance(active_mode)
                     self.peak_equity = self.starting_balance
                     self.last_balance_reset_day = now_utc.date()
 
-                config = await database.get_bot_config()
+                config = await database.get_bot_config(self.user_id)
                 global_kill_pct = config.get("daily_loss_limit", 15.0) / 100.0
                 is_paused = config.get("is_paused", False)
                 
@@ -735,7 +736,7 @@ class StrategyEngine:
                 st = self.states[symbol]
 
                 # ── True DB State Sync ────────────────────────────────
-                pos = await database.get_position(symbol, mode=active_mode)
+                pos = await database.get_position(symbol, self.user_id, mode=active_mode)
                 if pos:
                     st.position_amount = pos['amount']
                     st.avg_entry = pos['average_price_usd']
@@ -828,7 +829,8 @@ class StrategyEngine:
                 #  RISK LAYER 2B — Max Drawdown from Peak Equity
                 # ════════════════════════════════════════════════════
                 max_drawdown_pct = config.get("max_drawdown_pct", 15.0) / 100.0
-                session_pnl = await database.get_session_pnl(self.fiat_currency, self.start_ts, mode=active_mode)
+                active_mode = config.get("mode", "paper")
+                session_pnl = await database.get_session_pnl(self.fiat_currency, self.start_ts, self.user_id, mode=active_mode)
                 
                 # Equity generated by the bot, ignoring external deposits/withdrawals
                 current_equity = self.starting_balance + session_pnl + total_unrealized

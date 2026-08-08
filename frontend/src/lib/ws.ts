@@ -86,9 +86,15 @@ class WebSocketManager {
         console.error("WebSocket error:", error);
       };
       
-    } catch (error) {
+    } catch (error: any) {
       this.isConnecting = false;
       this.ticketPromise = null;
+      
+      if (error?.message === 'Not authenticated' || error?.message?.includes('401')) {
+        console.warn("WebSocket not authenticated. Will not retry until subscriber remounts.");
+        return;
+      }
+      
       console.warn("Failed to connect WebSocket (retrying in 5s):", error);
       setTimeout(() => this.connect(), 5000);
     }

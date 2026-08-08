@@ -25,41 +25,45 @@ def _safe_mode(mode: str) -> str:
 
 async def init_db():
     async with get_db_conn() as db:
-        # Migrate old tables if they exist (ignore errors if already migrated)
-        try:
-            await db.execute('ALTER TABLE wallet RENAME TO wallet_paper')
-        except Exception:
-            pass
-        try:
-            await db.execute('ALTER TABLE positions RENAME TO positions_paper')
-        except Exception:
-            pass
-        try:
-            await db.execute('ALTER TABLE trades RENAME TO trades_paper')
-        except Exception:
-            pass
-            
+        await db.execute('''
+            CREATE TABLE IF NOT EXISTS users (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                email TEXT UNIQUE NOT NULL,
+                password_hash TEXT NOT NULL,
+                created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                is_verified BOOLEAN DEFAULT 0,
+                otp_hash TEXT,
+                otp_expires_at DATETIME,
+                otp_attempts INTEGER DEFAULT 0
+            )
+        ''')
+
         for mode in ['paper', 'live']:
             await db.execute(f'''
                 CREATE TABLE IF NOT EXISTS wallet_{_safe_mode(mode)} (
-                    currency TEXT PRIMARY KEY,
-                    balance REAL
+                    user_id INTEGER,
+                    currency TEXT,
+                    balance REAL,
+                    PRIMARY KEY (user_id, currency)
                 )
             ''')
             
             await db.execute(f'''
                 CREATE TABLE IF NOT EXISTS positions_{_safe_mode(mode)} (
-                    symbol TEXT PRIMARY KEY,
+                    user_id INTEGER,
+                    symbol TEXT,
                     amount REAL,
                     average_price_usd REAL,
                     average_price_inr REAL,
-                    average_price_eur REAL
+                    average_price_eur REAL,
+                    PRIMARY KEY (user_id, symbol)
                 )
             ''')
             
             await db.execute(f'''
                 CREATE TABLE IF NOT EXISTS trades_{_safe_mode(mode)} (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_id INTEGER,
                     symbol TEXT,
                     side TEXT,
                     fiat_currency TEXT,
@@ -73,10 +77,11 @@ async def init_db():
                     timestamp DATETIME DEFAULT CURRENT_TIMESTAMP
                 )
             ''')
+            await db.execute(f"CREATE INDEX IF NOT EXISTS idx_trades_{_safe_mode(mode)}_user ON trades_{_safe_mode(mode)}(user_id)")
             
         await db.execute('''
             CREATE TABLE IF NOT EXISTS bot_config (
-                id INTEGER PRIMARY KEY DEFAULT 1,
+                user_id INTEGER PRIMARY KEY,
                 daily_loss_limit REAL DEFAULT 5.0,
                 max_drawdown_pct REAL DEFAULT 15.0,
                 max_position_size REAL DEFAULT 100.0,
@@ -103,39 +108,7 @@ async def init_db():
                 llm_api_key TEXT DEFAULT '',
                 updated_at TEXT DEFAULT (datetime('now'))
             )
-        '''
-        )
-        
-        # Safe migration for existing DB rows
-        migrations = [
-            "ALTER TABLE bot_config ADD COLUMN telegram_bot_token TEXT DEFAULT ''",
-            "ALTER TABLE bot_config ADD COLUMN telegram_chat_id TEXT DEFAULT ''",
-            "ALTER TABLE bot_config ADD COLUMN trade_alerts_enabled BOOLEAN DEFAULT 1",
-            "ALTER TABLE bot_config ADD COLUMN daily_summary_enabled BOOLEAN DEFAULT 0",
-            "ALTER TABLE bot_config ADD COLUMN symbols TEXT DEFAULT 'BTC/USDT,ETH/USDT,BNB/USDT,SOL/USDT,XRP/USDT'",
-            "ALTER TABLE bot_config ADD COLUMN fee_rate REAL DEFAULT 0.001",
-            "ALTER TABLE bot_config ADD COLUMN slippage_rate REAL DEFAULT 0.0005",
-            "ALTER TABLE bot_config ADD COLUMN base_order REAL DEFAULT 100.0",
-            "ALTER TABLE bot_config ADD COLUMN volume_multiplier REAL DEFAULT 1.35",
-            "ALTER TABLE bot_config ADD COLUMN max_dca_layers INTEGER DEFAULT 4",
-            "ALTER TABLE bot_config ADD COLUMN per_trade_stop_pct REAL DEFAULT 8.0",
-            "ALTER TABLE bot_config ADD COLUMN rsi_entry_gate REAL DEFAULT 40.0",
-            "ALTER TABLE bot_config ADD COLUMN grid_tight REAL DEFAULT 3.0",
-            "ALTER TABLE bot_config ADD COLUMN grid_wide REAL DEFAULT 5.0",
-            "ALTER TABLE bot_config ADD COLUMN tp_tranche_1_pct REAL DEFAULT 40.0",
-            "ALTER TABLE bot_config ADD COLUMN tp_tranche_2_pct REAL DEFAULT 35.0",
-            "ALTER TABLE bot_config ADD COLUMN auto_tune_enabled BOOLEAN DEFAULT 0",
-            "ALTER TABLE bot_config ADD COLUMN llm_api_key TEXT DEFAULT ''"
-        ]
-        
-        for statement in migrations:
-            try:
-                await db.execute(statement)
-            except Exception:
-                pass
-        
-        # Insert default config row if empty
-        await db.execute('INSERT OR IGNORE INTO bot_config (id) VALUES (1)')
+        ''')
         
         await db.execute('''
             CREATE TABLE IF NOT EXISTS fx_rates (
@@ -152,6 +125,7 @@ async def init_db():
         await db.execute('''
             CREATE TABLE IF NOT EXISTS backtest_results (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER,
                 timestamp DATETIME DEFAULT CURRENT_TIMESTAMP,
                 strategy TEXT,
                 start_date TEXT,
@@ -170,49 +144,110 @@ async def init_db():
         
         await db.execute('''
             CREATE TABLE IF NOT EXISTS strategy_state (
-                symbol TEXT PRIMARY KEY,
+                user_id INTEGER,
+                symbol TEXT,
                 state_json TEXT,
-                updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+                updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY (user_id, symbol)
             )
         ''')
-        
-        # Seed mock backtest data
-        await db.execute('''
-            INSERT OR IGNORE INTO backtest_results (
-                id, timestamp, strategy, start_date, end_date,
-                initial_balance, final_balance, total_return_pct,
-                max_drawdown_pct, win_rate, profit_factor,
-                total_trades, avg_trade_duration_hours, is_mock
-            ) VALUES (
-                1, datetime('now'), 'VA-DCA Hybrid (seed data)',
-                '2024-01-01', '2024-12-31',
-                10000, 13240, 32.4, 12.1, 0.61, 1.85, 142, 12.5, 1
-            )
-        ''')
-        
-        try:
-            await db.execute('ALTER TABLE bot_config ADD COLUMN is_paused BOOLEAN DEFAULT 0')
-        except Exception:
-            pass
-            
-        # Initialize virtual balances if not exists
-        await db.execute('INSERT OR IGNORE INTO wallet_paper (currency, balance) VALUES ("USD", 0.0)')
-        await db.execute('INSERT OR IGNORE INTO wallet_paper (currency, balance) VALUES ("INR", 0.0)')
-        await db.execute('INSERT OR IGNORE INTO wallet_paper (currency, balance) VALUES ("EUR", 0.0)')
         
         await db.commit()
-    logger.info("Database initialized with default balances and bot_config.")
+    logger.info("Database initialized for multi-tenant schema.")
 
-async def insert_backtest_result(result: dict) -> bool:
+
+# --- User Management ---
+async def create_user(email: str, password_hash: str) -> tuple[int, str]:
+    import random
+    import hashlib
+    import datetime
+    otp = str(random.randint(100000, 999999))
+    otp_hash = hashlib.sha256(otp.encode()).hexdigest()
+    expires_at = (datetime.datetime.utcnow() + datetime.timedelta(minutes=10)).isoformat()
+    
+    async with get_db_conn() as db:
+        cursor = await db.execute(
+            "INSERT INTO users (email, password_hash, otp_hash, otp_expires_at, otp_attempts) VALUES (?, ?, ?, ?, ?)", 
+            (email, password_hash, otp_hash, expires_at, 0)
+        )
+        user_id = cursor.lastrowid
+        # Initialize default config and wallets
+        await db.execute('INSERT INTO bot_config (user_id) VALUES (?)', (user_id,))
+        for mode in ['paper', 'live']:
+            for cur in ['USD', 'INR', 'EUR']:
+                await db.execute(f'INSERT INTO wallet_{mode} (user_id, currency, balance) VALUES (?, ?, 0.0)', (user_id, cur))
+        await db.commit()
+        return user_id, otp
+
+async def verify_user(email: str, otp: str) -> tuple[bool, str]:
+    import hashlib
+    import datetime
+    async with get_db_conn() as db:
+        async with db.execute("SELECT id, otp_hash, otp_expires_at, otp_attempts FROM users WHERE email = ? AND is_verified = 0", (email,)) as cursor:
+            row = await cursor.fetchone()
+            if not row:
+                return False, "User not found or already verified"
+            
+            if row['otp_attempts'] >= 5:
+                return False, "Too many failed attempts. Please request a new OTP."
+                
+            expires_at_str = row['otp_expires_at']
+            if expires_at_str:
+                expires_at = datetime.datetime.fromisoformat(expires_at_str)
+                if datetime.datetime.utcnow() > expires_at:
+                    return False, "OTP has expired. Please request a new one."
+            
+            provided_hash = hashlib.sha256(otp.encode()).hexdigest()
+            if provided_hash != row['otp_hash']:
+                await db.execute("UPDATE users SET otp_attempts = otp_attempts + 1 WHERE id = ?", (row['id'],))
+                await db.commit()
+                return False, "Invalid OTP"
+            
+            await db.execute("UPDATE users SET is_verified = 1, otp_hash = NULL, otp_expires_at = NULL, otp_attempts = 0 WHERE id = ?", (row['id'],))
+            await db.commit()
+            return True, "Verified successfully"
+
+async def resend_otp(email: str) -> str:
+    import random
+    import hashlib
+    import datetime
+    otp = str(random.randint(100000, 999999))
+    otp_hash = hashlib.sha256(otp.encode()).hexdigest()
+    expires_at = (datetime.datetime.utcnow() + datetime.timedelta(minutes=10)).isoformat()
+    
+    async with get_db_conn() as db:
+        await db.execute(
+            "UPDATE users SET otp_hash = ?, otp_expires_at = ?, otp_attempts = 0 WHERE email = ? AND is_verified = 0",
+            (otp_hash, expires_at, email)
+        )
+        await db.commit()
+        return otp
+
+async def get_user_by_email(email: str) -> dict:
+    async with get_db_conn() as db:
+        async with db.execute("SELECT * FROM users WHERE email = ?", (email,)) as cursor:
+            row = await cursor.fetchone()
+            return dict(row) if row else None
+
+async def get_active_users() -> list[int]:
+    """Returns all user_ids that have is_paused = 0"""
+    async with get_db_conn() as db:
+        async with db.execute("SELECT user_id FROM bot_config WHERE is_paused = 0") as cursor:
+            rows = await cursor.fetchall()
+            return [r[0] for r in rows]
+
+# --- Core Trading Functions ---
+async def insert_backtest_result(result: dict, user_id: int) -> bool:
     async with get_db_conn() as db:
         try:
             await db.execute('''
                 INSERT INTO backtest_results (
-                    strategy, start_date, end_date, initial_balance, final_balance,
+                    user_id, strategy, start_date, end_date, initial_balance, final_balance,
                     total_return_pct, max_drawdown_pct, win_rate, profit_factor,
                     total_trades, avg_trade_duration_hours, is_mock
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ''', (
+                user_id,
                 result.get('strategy', 'Unknown'),
                 result.get('start_date', ''),
                 result.get('end_date', ''),
@@ -232,52 +267,52 @@ async def insert_backtest_result(result: dict) -> bool:
             logger.error(f"Failed to insert backtest result: {e}")
             return False
 
-async def get_balance(currency: str, mode: str = 'paper') -> float:
+async def get_balance(currency: str, user_id: int, mode: str = 'paper') -> float:
     async with get_db_conn() as db:
-        async with db.execute(f'SELECT balance FROM wallet_{_safe_mode(mode)} WHERE currency = ?', (currency,)) as cursor:
+        async with db.execute(f'SELECT balance FROM wallet_{_safe_mode(mode)} WHERE user_id = ? AND currency = ?', (user_id, currency)) as cursor:
             row = await cursor.fetchone()
             return row[0] if row else 0.0
 
-async def set_balance(currency: str, amount: float, mode: str = 'paper'):
+async def set_balance(currency: str, amount: float, user_id: int, mode: str = 'paper'):
     async with get_db_conn() as db:
-        await db.execute(f'INSERT OR REPLACE INTO wallet_{_safe_mode(mode)} (currency, balance) VALUES (?, ?)', (currency, amount))
+        await db.execute(f'INSERT OR REPLACE INTO wallet_{_safe_mode(mode)} (user_id, currency, balance) VALUES (?, ?, ?)', (user_id, currency, amount))
         await db.commit()
 
-async def add_balance(currency: str, amount: float, mode: str = 'paper'):
+async def add_balance(currency: str, amount: float, user_id: int, mode: str = 'paper'):
     async with get_db_conn() as db:
         await db.execute(f'''
-            INSERT INTO wallet_{_safe_mode(mode)} (currency, balance) VALUES (?, ?)
-            ON CONFLICT(currency) DO UPDATE SET balance = MAX(0, balance + excluded.balance)
-        ''', (currency, amount))
+            INSERT INTO wallet_{_safe_mode(mode)} (user_id, currency, balance) VALUES (?, ?, ?)
+            ON CONFLICT(user_id, currency) DO UPDATE SET balance = MAX(0, balance + excluded.balance)
+        ''', (user_id, currency, amount))
         await db.commit()
 
-async def get_total_profit(fiat_currency: str, mode: str = 'paper') -> float:
+async def get_total_profit(fiat_currency: str, user_id: int, mode: str = 'paper') -> float:
     async with get_db_conn() as db:
-        async with db.execute(f'SELECT SUM(pnl_fiat) FROM trades_{_safe_mode(mode)} WHERE fiat_currency = ?', (fiat_currency,)) as cursor:
+        async with db.execute(f'SELECT SUM(pnl_fiat) FROM trades_{_safe_mode(mode)} WHERE user_id = ? AND fiat_currency = ?', (user_id, fiat_currency)) as cursor:
             row = await cursor.fetchone()
             return row[0] if row and row[0] else 0.0
 
-async def get_24h_pnl(fiat_currency: str, mode: str = 'paper') -> float:
+async def get_24h_pnl(fiat_currency: str, user_id: int, mode: str = 'paper') -> float:
     async with get_db_conn() as db:
-        async with db.execute(f"SELECT SUM(pnl_fiat) FROM trades_{_safe_mode(mode)} WHERE fiat_currency = ? AND timestamp >= datetime('now', '-1 day')", (fiat_currency,)) as cursor:
+        async with db.execute(f"SELECT SUM(pnl_fiat) FROM trades_{_safe_mode(mode)} WHERE user_id = ? AND fiat_currency = ? AND timestamp >= datetime('now', '-1 day')", (user_id, fiat_currency)) as cursor:
             row = await cursor.fetchone()
             return row[0] if row and row[0] else 0.0
 
-async def get_session_pnl(fiat_currency: str, start_ts: float, mode: str = 'paper') -> float:
+async def get_session_pnl(fiat_currency: str, start_ts: float, user_id: int, mode: str = 'paper') -> float:
     async with get_db_conn() as db:
-        async with db.execute(f"SELECT SUM(pnl_fiat) FROM trades_{_safe_mode(mode)} WHERE fiat_currency = ? AND timestamp >= datetime(?, 'unixepoch')", (fiat_currency, start_ts)) as cursor:
+        async with db.execute(f"SELECT SUM(pnl_fiat) FROM trades_{_safe_mode(mode)} WHERE user_id = ? AND fiat_currency = ? AND timestamp >= datetime(?, 'unixepoch')", (user_id, fiat_currency, start_ts)) as cursor:
             row = await cursor.fetchone()
             return row[0] if row and row[0] else 0.0
 
-async def clear_history(mode: str = 'paper'):
+async def clear_history(user_id: int, mode: str = 'paper'):
     async with get_db_conn() as db:
-        await db.execute(f'DELETE FROM trades_{_safe_mode(mode)}')
-        await db.execute(f'DELETE FROM positions_{_safe_mode(mode)}')
+        await db.execute(f'DELETE FROM trades_{_safe_mode(mode)} WHERE user_id = ?', (user_id,))
+        await db.execute(f'DELETE FROM positions_{_safe_mode(mode)} WHERE user_id = ?', (user_id,))
         await db.commit()
 
-async def get_position(symbol: str, mode: str = 'paper') -> dict:
+async def get_position(symbol: str, user_id: int, mode: str = 'paper') -> dict:
     async with get_db_conn() as db:
-        async with db.execute(f'SELECT amount, average_price_usd, average_price_inr, average_price_eur FROM positions_{_safe_mode(mode)} WHERE symbol = ?', (symbol,)) as cursor:
+        async with db.execute(f'SELECT amount, average_price_usd, average_price_inr, average_price_eur FROM positions_{_safe_mode(mode)} WHERE user_id = ? AND symbol = ?', (user_id, symbol)) as cursor:
             row = await cursor.fetchone()
             if row:
                 return {
@@ -288,9 +323,9 @@ async def get_position(symbol: str, mode: str = 'paper') -> dict:
                 }
             return None
 
-async def get_all_positions(mode: str = 'paper') -> list[dict]:
+async def get_all_positions(user_id: int, mode: str = 'paper') -> list[dict]:
     async with get_db_conn() as db:
-        async with db.execute(f'SELECT symbol, amount, average_price_usd, average_price_inr, average_price_eur FROM positions_{_safe_mode(mode)} WHERE amount > 0') as cursor:
+        async with db.execute(f'SELECT symbol, amount, average_price_usd, average_price_inr, average_price_eur FROM positions_{_safe_mode(mode)} WHERE user_id = ? AND amount > 0', (user_id,)) as cursor:
             rows = await cursor.fetchall()
             return [{
                 "symbol": row[0],
@@ -300,7 +335,7 @@ async def get_all_positions(mode: str = 'paper') -> list[dict]:
                 "average_price_eur": row[4]
             } for row in rows]
 
-async def execute_trade(symbol: str, side: str, fiat_currency: str, amount: float, price: float, fee: float, pnl_fiat: float = 0.0, pnl_percent: float = 0.0, mfe: float = 0.0, mae: float = 0.0, mode: str = 'paper'):
+async def execute_trade(symbol: str, side: str, fiat_currency: str, amount: float, price: float, fee: float, user_id: int, pnl_fiat: float = 0.0, pnl_percent: float = 0.0, mfe: float = 0.0, mae: float = 0.0, mode: str = 'paper'):
     total_cost = (amount * price) + fee if side == 'buy' else (amount * price) - fee
     usd_to_inr = await get_fx_rate("INR")
     usd_to_eur = await get_fx_rate("EUR")
@@ -309,20 +344,20 @@ async def execute_trade(symbol: str, side: str, fiat_currency: str, amount: floa
         async with db.execute("BEGIN IMMEDIATE"):
             if mode == 'paper':
                 if side == 'buy':
-                    async with db.execute(f'SELECT balance FROM wallet_{_safe_mode(mode)} WHERE currency = ?', (fiat_currency,)) as cursor:
+                    async with db.execute(f'SELECT balance FROM wallet_{_safe_mode(mode)} WHERE user_id = ? AND currency = ?', (user_id, fiat_currency)) as cursor:
                         row = await cursor.fetchone()
                         balance = row[0] if row else 0.0
                     if balance < total_cost:
-                        logger.warning(f"Insufficient {fiat_currency} balance for {side} {amount} {symbol}")
+                        logger.warning(f"Insufficient {fiat_currency} balance for {side} {amount} {symbol} user {user_id}")
                         await db.rollback()
                         return False
             
             if side == 'sell':
-                async with db.execute(f'SELECT amount FROM positions_{_safe_mode(mode)} WHERE symbol = ?', (symbol,)) as cursor:
+                async with db.execute(f'SELECT amount FROM positions_{_safe_mode(mode)} WHERE user_id = ? AND symbol = ?', (user_id, symbol)) as cursor:
                     row = await cursor.fetchone()
                     pos_amount = row[0] if row else 0.0
                 if (amount - pos_amount) > 1e-6:
-                    logger.warning(f"Insufficient {symbol} amount for {side}: requested {amount}, held {pos_amount}")
+                    logger.warning(f"Insufficient {symbol} amount for {side}: requested {amount}, held {pos_amount} user {user_id}")
                     await db.rollback()
                     return False
                 elif pos_amount > 0 and (amount - pos_amount) <= 1e-6:
@@ -330,17 +365,16 @@ async def execute_trade(symbol: str, side: str, fiat_currency: str, amount: floa
 
             if mode == 'paper':
                 if side == 'buy':
-                    await db.execute(f'UPDATE wallet_{_safe_mode(mode)} SET balance = balance - ? WHERE currency = ?', (total_cost, fiat_currency))
+                    await db.execute(f'UPDATE wallet_{_safe_mode(mode)} SET balance = balance - ? WHERE user_id = ? AND currency = ?', (total_cost, user_id, fiat_currency))
                 else:
-                    await db.execute(f'UPDATE wallet_{_safe_mode(mode)} SET balance = balance + ? WHERE currency = ?', (total_cost, fiat_currency))
+                    await db.execute(f'UPDATE wallet_{_safe_mode(mode)} SET balance = balance + ? WHERE user_id = ? AND currency = ?', (total_cost, user_id, fiat_currency))
 
-            async with db.execute(f'SELECT amount, average_price_usd, average_price_inr, average_price_eur FROM positions_{_safe_mode(mode)} WHERE symbol = ?', (symbol,)) as cursor:
+            async with db.execute(f'SELECT amount, average_price_usd, average_price_inr, average_price_eur FROM positions_{_safe_mode(mode)} WHERE user_id = ? AND symbol = ?', (user_id, symbol)) as cursor:
                 pos = await cursor.fetchone()
 
             new_amount = 0.0
             avg_usd, avg_inr, avg_eur = 0.0, 0.0, 0.0
             
-            # Derive standard USD price for the transaction to anchor calculations
             price_usd = price
             if fiat_currency == 'INR':
                 price_usd = price / usd_to_inr
@@ -365,8 +399,8 @@ async def execute_trade(symbol: str, side: str, fiat_currency: str, amount: floa
                 await db.execute(f'''
                     UPDATE positions_{_safe_mode(mode)} 
                     SET amount = ?, average_price_usd = ?, average_price_inr = ?, average_price_eur = ? 
-                    WHERE symbol = ?
-                ''', (new_amount, avg_usd, avg_inr, avg_eur, symbol))
+                    WHERE user_id = ? AND symbol = ?
+                ''', (new_amount, avg_usd, avg_inr, avg_eur, user_id, symbol))
             else:
                 if side == 'buy':
                     new_amount = amount
@@ -374,37 +408,35 @@ async def execute_trade(symbol: str, side: str, fiat_currency: str, amount: floa
                     avg_inr = avg_usd * usd_to_inr
                     avg_eur = avg_usd * usd_to_eur
                     await db.execute(f'''
-                        INSERT INTO positions_{_safe_mode(mode)} (symbol, amount, average_price_usd, average_price_inr, average_price_eur)
-                        VALUES (?, ?, ?, ?, ?)
-                    ''', (symbol, new_amount, avg_usd, avg_inr, avg_eur))
+                        INSERT INTO positions_{_safe_mode(mode)} (user_id, symbol, amount, average_price_usd, average_price_inr, average_price_eur)
+                        VALUES (?, ?, ?, ?, ?, ?)
+                    ''', (user_id, symbol, new_amount, avg_usd, avg_inr, avg_eur))
 
             await db.execute(f'''
-                INSERT INTO trades_{_safe_mode(mode)} (symbol, side, fiat_currency, amount, price, fee, pnl_fiat, pnl_percent, mfe, mae)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            ''', (symbol, side, fiat_currency, amount, price, fee, pnl_fiat, pnl_percent, mfe, mae))
+                INSERT INTO trades_{_safe_mode(mode)} (user_id, symbol, side, fiat_currency, amount, price, fee, pnl_fiat, pnl_percent, mfe, mae)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ''', (user_id, symbol, side, fiat_currency, amount, price, fee, pnl_fiat, pnl_percent, mfe, mae))
             
             await db.commit()
             return True
 
-async def get_bot_config() -> dict:
+async def get_bot_config(user_id: int) -> dict:
     async with get_db_conn() as db:
-        async with db.execute('SELECT * FROM bot_config WHERE id = 1') as cursor:
+        async with db.execute('SELECT * FROM bot_config WHERE user_id = ?', (user_id,)) as cursor:
             row = await cursor.fetchone()
             if row:
                 cols = [description[0] for description in cursor.description]
                 config = dict(zip(cols, row))
-                # Cast booleans
                 config["is_paused"] = bool(config.get("is_paused", 0))
                 config["trade_alerts_enabled"] = bool(config.get("trade_alerts_enabled", 1))
                 config["daily_summary_enabled"] = bool(config.get("daily_summary_enabled", 0))
                 config["auto_tune_enabled"] = bool(config.get("auto_tune_enabled", 0))
-                # Split symbols
                 sym = config.get("symbols", "")
                 config["symbols"] = sym.split(",") if sym else ["BTC/USDT", "ETH/USDT", "BNB/USDT", "SOL/USDT", "XRP/USDT"]
                 return config
             return {}
 
-async def update_bot_config(config: dict) -> bool:
+async def update_bot_config(config: dict, user_id: int) -> bool:
     async with get_db_conn() as db:
         set_clauses = []
         values = []
@@ -430,32 +462,30 @@ async def update_bot_config(config: dict) -> bool:
             return False
         
         set_clauses.append("updated_at = datetime('now')")
-        query = f"UPDATE bot_config SET {', '.join(set_clauses)} WHERE id = 1"
+        query = f"UPDATE bot_config SET {', '.join(set_clauses)} WHERE user_id = ?"
+        values.append(user_id)
         await db.execute(query, tuple(values))
         await db.commit()
         return True
 
-async def upsert_strategy_state(symbol: str, state_json: str):
+async def upsert_strategy_state(symbol: str, state_json: str, user_id: int):
     async with get_db_conn() as db:
         await db.execute('''
-            INSERT INTO strategy_state (symbol, state_json, updated_at) 
-            VALUES (?, ?, datetime('now'))
-            ON CONFLICT(symbol) DO UPDATE SET 
+            INSERT INTO strategy_state (user_id, symbol, state_json, updated_at) 
+            VALUES (?, ?, ?, datetime('now'))
+            ON CONFLICT(user_id, symbol) DO UPDATE SET 
                 state_json = excluded.state_json,
                 updated_at = excluded.updated_at
-        ''', (symbol, state_json))
+        ''', (user_id, symbol, state_json))
         await db.commit()
 
-
-
-async def get_all_strategy_states() -> dict[str, str]:
+async def get_all_strategy_states(user_id: int) -> dict[str, str]:
     states = {}
     async with get_db_conn() as db:
-        async with db.execute('SELECT symbol, state_json FROM strategy_state') as cur:
+        async with db.execute('SELECT symbol, state_json FROM strategy_state WHERE user_id = ?', (user_id,)) as cur:
             async for row in cur:
                 states[row['symbol']] = row['state_json']
     return states
-
 
 async def get_fx_rate(currency: str) -> float:
     if currency == 'USD':
@@ -473,3 +503,28 @@ async def update_fx_rate(currency: str, rate: float):
             ON CONFLICT(currency) DO UPDATE SET rate = excluded.rate, updated_at = datetime('now')
         ''', (currency, rate))
         await db.commit()
+
+
+async def get_all_active_symbols() -> list:
+    async with get_db_conn() as db:
+        async with db.execute("SELECT symbols FROM bot_config WHERE is_paused = 0") as cursor:
+            rows = await cursor.fetchall()
+            all_symbols = set()
+            for row in rows:
+                syms = row[0]
+                if syms:
+                    for s in syms.split(","):
+                        if s.strip():
+                            all_symbols.add(s.strip())
+            if not all_symbols:
+                return ["BTC/USDT", "ETH/USDT"]
+            return list(all_symbols)
+
+
+async def get_all_users():
+    import aiosqlite
+    async with aiosqlite.connect(DB_FILE) as db:
+        db.row_factory = aiosqlite.Row
+        async with db.execute("SELECT * FROM users") as cursor:
+            rows = await cursor.fetchall()
+            return [dict(row) for row in rows]

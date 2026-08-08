@@ -29,8 +29,21 @@ async function proxyRequest(req: NextRequest, pathArray: string[]) {
   const url = `${BACKEND_URL}/${path}${searchParams}`;
 
   const headers = new Headers(req.headers);
-  headers.set('X-API-Key', API_KEY);
-  headers.delete('host');
+  
+  // Clean hop-by-hop and forbidden headers
+  const headersToDelete = [
+    'host',
+    'connection',
+    'keep-alive',
+    'transfer-encoding',
+    'content-length'
+  ];
+  headersToDelete.forEach(h => headers.delete(h));
+  
+  const token = req.cookies.get('token')?.value;
+  if (token) {
+    headers.set('Authorization', `Bearer ${token}`);
+  }
 
   let body = null;
   if (req.method !== 'GET' && req.method !== 'HEAD') {

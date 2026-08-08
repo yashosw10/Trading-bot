@@ -46,10 +46,7 @@ class Streamer:
                     
                     if status == 200:
                         backoff_time = 5.0
-                        config = await database.get_bot_config()
-                        symbols = config.get("symbols", [])
-                        if isinstance(symbols, str):
-                            symbols = [s.strip() for s in symbols.split(",") if s.strip()]
+                        symbols = await database.get_all_active_symbols()
                         if not self.market_map:
                             try:
                                 mr_resp = await client.get("https://api.coindcx.com/exchange/v1/markets_details")

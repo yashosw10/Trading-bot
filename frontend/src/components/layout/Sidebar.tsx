@@ -1,11 +1,12 @@
 "use client";
 
-import { Activity, LayoutDashboard, Settings, History, Wallet, TrendingUp, Bell, FileText } from "lucide-react";
+import { Activity, LayoutDashboard, Settings, History, Wallet, TrendingUp, Bell, FileText, LogOut } from "lucide-react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 
 export default function Sidebar() {
   const pathname = usePathname();
+  const router = useRouter();
 
   const navItems = [
     { name: "Dashboard", href: "/", icon: LayoutDashboard },
@@ -50,7 +51,17 @@ export default function Sidebar() {
         })}
       </nav>
 
-      <div className="p-4 mt-auto">
+      <div className="p-4 mt-auto space-y-4">
+        <button 
+          onClick={() => {
+            document.cookie = "token=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT";
+            router.push('/login');
+          }}
+          className="w-full flex items-center gap-3 px-4 py-3 rounded-2xl transition-all duration-200 hover:bg-red-500/10 text-red-500 font-medium"
+        >
+          <LogOut className="w-5 h-5" />
+          Log Out
+        </button>
         <div className="p-4 rounded-2xl bg-black/5 dark:bg-white/5 text-sm">
           <p className="font-medium">System Status</p>
           <div className="flex items-center gap-2 mt-2 text-green-600 dark:text-green-400">

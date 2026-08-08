@@ -6,10 +6,11 @@ import json
 from datetime import datetime, timezone
 
 class OrderManager:
-    def __init__(self, order_queue: asyncio.Queue, broadcast_cb=None, on_order_completed=None):
+    def __init__(self, order_queue: asyncio.Queue, broadcast_cb=None, on_order_completed=None, user_id: int = 1):
         self.order_queue = order_queue
         self.broadcast_cb = broadcast_cb
         self.on_order_completed = on_order_completed
+        self.user_id = user_id
 
     async def start(self, shutdown_event: asyncio.Event):
         logger.info("Starting Order Manager...")
@@ -32,7 +33,7 @@ class OrderManager:
             pnl_percent = 0.0
 
             try:
-                config = await database.get_bot_config()
+                config = await database.get_bot_config(self.user_id)
                 mode = signal.mode_override if signal.mode_override else config.get("mode", "paper")
                 
                 fee_rate = config.get("fee_rate", 0.001)

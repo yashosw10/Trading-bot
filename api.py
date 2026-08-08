@@ -1,12 +1,22 @@
 import asyncio
+
+from slowapi import Limiter, _rate_limit_exceeded_handler
+from slowapi.util import get_remote_address
+from slowapi.errors import RateLimitExceeded
+from fastapi import Request
+limiter = Limiter(key_func=get_remote_address)
+
 from dotenv import load_dotenv
 load_dotenv()
-
 from datetime import datetime, timezone
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Request
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Request, BackgroundTasks
 from fastapi.middleware.cors import CORSMiddleware
 from contextlib import asynccontextmanager
 from loguru import logger
+
+import auth
+from fastapi import Depends
+
 import database
 from streamer import Streamer
 from strategy import StrategyEngine
@@ -47,38 +57,53 @@ async def position_reconciliation_loop(shutdown_event: asyncio.Event):
 
     while not shutdown_event.is_set():
         try:
-            config = await database.get_bot_config()
-            if config.get("mode", "paper") == "live":
-                from exchange import CoinDCXClient
-                client = CoinDCXClient()
-                live_balances = await client.get_balances()
-                if isinstance(live_balances, list):
-                    exchange_assets = {b.get("currency"): float(b.get("balance", 0.0)) for b in live_balances}
-                    
-                    symbols_to_check = _get_parsed_symbols(config, [])
-                    for symbol in symbols_to_check:
-                        # e.g. BTC/USDT -> base = BTC
-                        base_asset = symbol.split('/')[0] if '/' in symbol else symbol
-                        db_pos = await database.get_position(symbol, mode="live")
-                        db_amount = float(db_pos.get("amount", 0.0)) if db_pos else 0.0
+            users = await database.get_all_users()
+            sem = asyncio.Semaphore(15)
+            
+            async def _check_user_reconciliation(user_id):
+                config = await database.get_bot_config(user_id)
+                if config.get("mode", "paper") == "live":
+                    from exchange import CoinDCXClient
+                    client = CoinDCXClient()
+                    live_balances = await client.get_balances()
+                    if isinstance(live_balances, list):
+                        exchange_assets = {b.get("currency"): float(b.get("balance", 0.0)) for b in live_balances}
                         
-                        exchange_amount = exchange_assets.get(base_asset, 0.0)
-                        
-                        min_quantity = await client.get_min_quantity_for_symbol(symbol)
-                        
-                        # drift > 0.5% of db_amount, floored at 2x exchange minimum dust
-                        drift = abs(exchange_amount - db_amount)
-                        threshold = max(min_quantity * 2, db_amount * 0.005)
-                        
-                        if drift > threshold:
-                            logger.error(f"POSITION DRIFT DETECTED for {symbol}! DB: {db_amount}, Exchange: {exchange_amount}")
-                            # Pause trading by updating config in DB
-                            config["is_paused"] = True
-                            await database.update_bot_config(config)
-                            logger.error("Trading has been PAUSED to prevent further drift. Manual intervention required.")
+                        symbols_to_check = _get_parsed_symbols(config, [])
+                        for symbol in symbols_to_check:
+                            # e.g. BTC/USDT -> base = BTC
+                            base_asset = symbol.split('/')[0] if '/' in symbol else symbol
+                            db_pos = await database.get_position(symbol, user_id, mode="live")
+                            db_amount = float(db_pos.get("amount", 0.0)) if db_pos else 0.0
+                            
+                            exchange_amount = exchange_assets.get(base_asset, 0.0)
+                            
+                            min_quantity = await client.get_min_quantity_for_symbol(symbol)
+                            
+                            # drift > 0.5% of db_amount, floored at 2x exchange minimum dust
+                            drift = abs(exchange_amount - db_amount)
+                            threshold = max(min_quantity * 2, db_amount * 0.005)
+                            
+                            if drift > threshold:
+                                logger.error(f"POSITION DRIFT DETECTED for User {user_id}, {symbol}! DB: {db_amount}, Exchange: {exchange_amount}")
+                                config["is_paused"] = True
+                                await database.update_bot_config(config, user_id)
+                                logger.error("Trading has been PAUSED to prevent further drift. Manual intervention required.")
+            
+            tasks = []
+            for u in users:
+                async def bounded_check(uid=u["id"]):
+                    async with sem:
+                        await _check_user_reconciliation(uid)
+                tasks.append(asyncio.create_task(bounded_check()))
+            
+            results = await asyncio.gather(*tasks, return_exceptions=True)
+            for idx, res in enumerate(results):
+                if isinstance(res, Exception):
+                    logger.error(f"Reconciliation error for user {users[idx]['id']}: {res}")
                             
         except Exception as e:
-            logger.error(f"Reconciliation error: {e}")
+            logger.error(f"Reconciliation loop error: {e}")
             
         try:
             await asyncio.wait_for(shutdown_event.wait(), timeout=300.0) # Run every 5 mins
@@ -106,17 +131,15 @@ async def lifespan(app: FastAPI):
     async def broadcast_ws(msg: str):
         await manager.broadcast(msg)
 
+    from global_engine import GlobalEngine
     streamer = Streamer(queue=data_queue, symbol='BTC/USDT', broadcast_cb=broadcast_ws)
-    strategy = StrategyEngine(data_queue=data_queue, order_queue=order_queue)
-    strategy.fiat_currency = 'USD' 
-    order_manager = OrderManager(order_queue=order_queue, broadcast_cb=broadcast_ws, on_order_completed=strategy.on_order_completed)
-
+    global_engine = GlobalEngine(data_queue=data_queue, broadcast_ws=broadcast_ws)
+    
     # Attach to app state so we can access them later if needed
-    app.state.strategy_engine = strategy
+    app.state.global_engine = global_engine
     app.state.streamer = streamer
     app.state.streamer_task = asyncio.create_task(streamer.start(shutdown_event))
-    app.state.strategy_task = asyncio.create_task(strategy.start(shutdown_event))
-    app.state.order_manager_task = asyncio.create_task(order_manager.start(shutdown_event))
+    app.state.global_engine_task = asyncio.create_task(global_engine.start(shutdown_event))
     app.state.daily_summary_task = asyncio.create_task(daily_summary_loop(shutdown_event))
     app.state.reconciliation_task = asyncio.create_task(position_reconciliation_loop(shutdown_event))
     
@@ -127,8 +150,7 @@ async def lifespan(app: FastAPI):
     
     tasks = [
         app.state.streamer_task, 
-        app.state.strategy_task, 
-        app.state.order_manager_task, 
+        app.state.global_engine_task, 
         app.state.daily_summary_task,
         app.state.reconciliation_task
     ]
@@ -141,6 +163,119 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="Trading Bot API", lifespan=lifespan)
 
+app.state.limiter = limiter
+app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+
+
+from pydantic import BaseModel
+class AuthRequest(BaseModel):
+    email: str
+    password: str
+
+class VerifyRequest(BaseModel):
+    email: str
+    otp: str
+
+class ResendOTPRequest(BaseModel):
+    email: str
+
+async def send_otp_email(to_email: str, otp: str):
+    import smtplib
+    from email.message import EmailMessage
+    import asyncio
+    
+    smtp_server = os.environ.get("SMTP_SERVER")
+    if not smtp_server:
+        logger.info(f"VERIFICATION EMAIL for {to_email}: Your 6-digit OTP is {otp}")
+        return
+        
+    smtp_port = int(os.environ.get("SMTP_PORT", "587"))
+    smtp_user = os.environ.get("SMTP_USER")
+    smtp_pass = os.environ.get("SMTP_PASS")
+    
+    msg = EmailMessage()
+    msg.set_content(f"Your verification code is: {otp}\nThis code will expire in 10 minutes.")
+    msg["Subject"] = "Verify your Trading Bot account"
+    msg["From"] = smtp_user
+    msg["To"] = to_email
+    
+    def send_email_sync():
+        server = smtplib.SMTP(smtp_server, smtp_port, timeout=10)
+        server.starttls()
+        server.login(smtp_user, smtp_pass)
+        server.send_message(msg)
+        server.quit()
+        
+    try:
+        await asyncio.to_thread(send_email_sync)
+        logger.info(f"Successfully sent OTP email to {to_email}")
+    except Exception as e:
+        logger.error(f"Failed to send email to {to_email}: {e}")
+
+@app.post("/api/auth/register")
+@limiter.limit("5/minute")
+async def register(req: AuthRequest, request: Request, bg_tasks: BackgroundTasks):
+    from fastapi import HTTPException
+    existing = await database.get_user_by_email(req.email)
+    if existing:
+        if existing.get("is_verified"):
+            raise HTTPException(status_code=400, detail="Email already registered")
+        else:
+            otp = await database.resend_otp(req.email)
+            bg_tasks.add_task(send_otp_email, req.email, otp)
+            return {"status": "verification_required", "email": req.email, "user_id": existing["id"]}
+            
+    pwd_hash = auth.get_password_hash(req.password)
+    user_id, otp = await database.create_user(req.email, pwd_hash)
+    
+    bg_tasks.add_task(send_otp_email, req.email, otp)
+    
+    return {"status": "verification_required", "email": req.email, "user_id": user_id}
+
+@app.post("/api/auth/login")
+@limiter.limit("10/minute")
+async def login(req: AuthRequest, request: Request):
+    from fastapi import HTTPException
+    user = await database.get_user_by_email(req.email)
+    if not user or not auth.verify_password(req.password, user["password_hash"]):
+        raise HTTPException(status_code=401, detail="Invalid credentials")
+    
+    if not user.get("is_verified"):
+        raise HTTPException(status_code=403, detail="Email not verified")
+        
+    token = auth.create_access_token({"sub": str(user["id"])})
+    return {"status": "success", "token": token, "user_id": user["id"]}
+
+@app.post("/api/auth/verify")
+@limiter.limit("5/minute")
+async def verify_email(req: VerifyRequest, request: Request):
+    from fastapi import HTTPException
+    success, message = await database.verify_user(req.email, req.otp)
+    if not success:
+        raise HTTPException(status_code=400, detail=message)
+    return {"status": "success", "message": message}
+
+@app.post("/api/auth/resend-otp")
+@limiter.limit("1/minute")
+async def resend_otp(req: ResendOTPRequest, request: Request, bg_tasks: BackgroundTasks):
+    from fastapi import HTTPException
+    user = await database.get_user_by_email(req.email)
+    if not user:
+        raise HTTPException(status_code=400, detail="User not found")
+    if user.get("is_verified"):
+        raise HTTPException(status_code=400, detail="User is already verified")
+        
+    otp = await database.resend_otp(req.email)
+    
+    bg_tasks.add_task(send_otp_email, req.email, otp)
+    
+    return {"status": "success", "message": "A new OTP has been sent"}
+
+@app.get("/api/auth/me")
+async def get_me(user_id: int = Depends(auth.get_current_user)):
+    return {"user_id": user_id}
+
+
 import os
 
 app.add_middleware(
@@ -152,52 +287,53 @@ app.add_middleware(
 )
 
 @app.middleware("http")
-async def check_api_key(request: Request, call_next):
-    if request.url.path.startswith("/api/") and request.url.path not in ["/api/health", "/api/ws-ticket"]:
-        api_key = request.headers.get("X-API-Key")
-        expected_key = os.environ.get("API_KEY")
-        if not expected_key or not api_key or api_key != expected_key:
-            from fastapi.responses import JSONResponse
-            logger.warning(f"Unauthorized access attempt to {request.url.path} from {request.client.host}")
-            return JSONResponse(status_code=403, content={"detail": "Unauthorized"})
-    
+async def request_logger(request: Request, call_next):
     logger.info(f"API Request: {request.method} {request.url.path} from {request.client.host}")
     response = await call_next(request)
     logger.info(f"API Response: {request.method} {request.url.path} - Status: {response.status_code}")
     return response
 
-ws_tickets = set()
+import uuid
+ws_tickets = {}
 
 @app.get("/api/ws-ticket")
-async def get_ws_ticket():
-    import uuid
+async def get_ws_ticket(user_id: int = Depends(auth.get_current_user)):
     ticket = str(uuid.uuid4())
-    ws_tickets.add(ticket)
-    # Simple cleanup to prevent unbounded growth, keep only latest 100 tickets
-    if len(ws_tickets) > 100:
-        ws_tickets.clear()
-        ws_tickets.add(ticket)
+    ws_tickets[ticket] = user_id
+    
+    async def expire_ticket():
+        await asyncio.sleep(60)
+        ws_tickets.pop(ticket, None)
+    
+    asyncio.create_task(expire_ticket())
     return {"ticket": ticket}
 
 
 class ConnectionManager:
     def __init__(self):
-        self.active_connections: list[WebSocket] = []
+        self.active_connections = {}
 
-    async def connect(self, websocket: WebSocket):
+    async def connect(self, websocket, user_id):
         await websocket.accept()
-        self.active_connections.append(websocket)
+        if user_id not in self.active_connections:
+            self.active_connections[user_id] = []
+        self.active_connections[user_id].append(websocket)
 
-    def disconnect(self, websocket: WebSocket):
-        if websocket in self.active_connections:
-            self.active_connections.remove(websocket)
+    def disconnect(self, websocket, user_id):
+        if user_id in self.active_connections and websocket in self.active_connections[user_id]:
+            self.active_connections[user_id].remove(websocket)
+
+    async def broadcast_to_user(self, user_id, message: str):
+        if user_id in self.active_connections:
+            for connection in self.active_connections[user_id]:
+                try:
+                    await connection.send_text(message)
+                except Exception:
+                    pass
 
     async def broadcast(self, message: str):
-        for connection in self.active_connections:
-            try:
-                await connection.send_text(message)
-            except Exception:
-                pass
+        for user_id in self.active_connections:
+            await self.broadcast_to_user(user_id, message)
 
 manager = ConnectionManager()
 
@@ -209,7 +345,7 @@ class AddFundsRequest(BaseModel):
     clear_history: bool = False
 
 @app.post("/api/add-funds")
-async def add_funds(req: AddFundsRequest, request: Request):
+async def add_funds(req: AddFundsRequest, request: Request, user_id: int = Depends(auth.get_current_user)):
     from fastapi import HTTPException
     import math
     if math.isnan(req.amount) or math.isinf(req.amount) or req.amount > 1_000_000_000:
@@ -219,38 +355,40 @@ async def add_funds(req: AddFundsRequest, request: Request):
         raise HTTPException(status_code=400, detail="Invalid currency")
         
     # Sync other currencies
-    config = await database.get_bot_config()
+    config = await database.get_bot_config(user_id)
     mode = config.get("mode", "paper")
     
     usd_to_inr = await database.get_fx_rate("INR")
     usd_to_eur = await database.get_fx_rate("EUR")
 
     if req.currency == 'USD':
-        await database.add_balance('USD', req.amount, mode=mode)
-        await database.add_balance('INR', req.amount * usd_to_inr, mode=mode)
-        await database.add_balance('EUR', req.amount * usd_to_eur, mode=mode)
+        await database.add_balance('USD', req.amount, user_id, mode=mode)
+        await database.add_balance('INR', req.amount * usd_to_inr, user_id, mode=mode)
+        await database.add_balance('EUR', req.amount * usd_to_eur, user_id, mode=mode)
     elif req.currency == 'INR':
         usd_amount = req.amount / usd_to_inr
-        await database.add_balance('USD', usd_amount, mode=mode)
-        await database.add_balance('EUR', usd_amount * usd_to_eur, mode=mode)
-        await database.add_balance('INR', req.amount, mode=mode)
+        await database.add_balance('USD', usd_amount, user_id, mode=mode)
+        await database.add_balance('EUR', usd_amount * usd_to_eur, user_id, mode=mode)
+        await database.add_balance('INR', req.amount, user_id, mode=mode)
     elif req.currency == 'EUR':
         usd_amount = req.amount / usd_to_eur
-        await database.add_balance('USD', usd_amount, mode=mode)
-        await database.add_balance('INR', usd_amount * usd_to_inr, mode=mode)
-        await database.add_balance('EUR', req.amount, mode=mode)
+        await database.add_balance('USD', usd_amount, user_id, mode=mode)
+        await database.add_balance('INR', usd_amount * usd_to_inr, user_id, mode=mode)
+        await database.add_balance('EUR', req.amount, user_id, mode=mode)
 
     if req.clear_history:
-        await database.clear_history(mode=mode)
+        await database.clear_history(user_id, mode=mode)
         
-    strategy = request.app.state.strategy_engine
-    strategy.starting_balance = await database.get_balance(strategy.fiat_currency, mode=mode)
+    ge = getattr(request.app.state, "global_engine", None)
+    strategy = ge.user_engines.get(user_id) if ge else None
+    if strategy:
+        strategy.starting_balance = await database.get_balance(strategy.fiat_currency, user_id, mode=mode)
         
     return {"status": "success", "message": f"Added {req.amount} to {req.currency} balance"}
 
 @app.get("/api/balances")
-async def get_balances():
-    config = await database.get_bot_config()
+async def get_balances(user_id: int = Depends(auth.get_current_user)):
+    config = await database.get_bot_config(user_id)
     if config.get("mode") == "live":
         from exchange import CoinDCXClient
         client = CoinDCXClient()
@@ -265,30 +403,30 @@ async def get_balances():
         usd_to_eur = await database.get_fx_rate("EUR")
         return {"USD": round(usd, 2), "INR": round(usd * usd_to_inr, 2), "EUR": round(usd * usd_to_eur, 2)}
     else:
-        usd = await database.get_balance("USD", mode="paper")
-        inr = await database.get_balance("INR", mode="paper")
-        eur = await database.get_balance("EUR", mode="paper")
+        usd = await database.get_balance("USD", user_id, mode="paper")
+        inr = await database.get_balance("INR", user_id, mode="paper")
+        eur = await database.get_balance("EUR", user_id, mode="paper")
         return {"USD": usd, "INR": inr, "EUR": eur}
 
 @app.get("/api/positions")
-async def get_positions():
-    config = await database.get_bot_config()
+async def get_positions(user_id: int = Depends(auth.get_current_user)):
+    config = await database.get_bot_config(user_id)
     mode = config.get("mode", "paper")
     symbols = _get_parsed_symbols(config, [])
     positions = {}
     for symbol in symbols:
-        pos = await database.get_position(symbol, mode=mode)
+        pos = await database.get_position(symbol, user_id, mode=mode)
         if pos and pos.get("amount", 0) > 0:
             positions[symbol] = pos
     return positions
 
 @app.get("/api/total-profit")
-async def api_get_total_profit(currency: str = "USD"):
+async def api_get_total_profit(currency: str = "USD", user_id: int = Depends(auth.get_current_user)):
     # All trades are stored with fiat_currency='USD'.
     # Always fetch the USD sum, then convert to the requested currency.
-    config = await database.get_bot_config()
+    config = await database.get_bot_config(user_id)
     mode = config.get("mode", "paper")
-    profit_usd = await database.get_total_profit("USD", mode=mode)
+    profit_usd = await database.get_total_profit("USD", user_id, mode=mode)
     usd_to_inr = await database.get_fx_rate("INR")
     usd_to_eur = await database.get_fx_rate("EUR")
     if currency == "INR":
@@ -298,7 +436,7 @@ async def api_get_total_profit(currency: str = "USD"):
     return {"total_profit": round(profit_usd, 2)}
 
 @app.get("/api/invested")
-async def get_invested():
+async def get_invested(user_id: int = Depends(auth.get_current_user)):
     """Returns total fiat currently deployed in open positions.
     Reads directly from the positions table (amount × average_price_usd).
     """
@@ -306,12 +444,13 @@ async def get_invested():
     usd_to_inr = await database.get_fx_rate("INR")
     usd_to_eur = await database.get_fx_rate("EUR")
     invested_usd = 0.0
-    config = await database.get_bot_config()
+    config = await database.get_bot_config(user_id)
     mode = config.get("mode", "paper")
     
     async with aiosqlite.connect(database.DB_FILE) as db:
         async with db.execute(
-            f"SELECT amount, average_price_usd FROM positions_{mode} WHERE amount > 0.000001"
+            f"SELECT amount, average_price_usd FROM positions_{mode} WHERE amount > 0.000001 AND user_id = ?",
+            (user_id,)
         ) as cur:
             async for row in cur:
                 amount, avg_price_usd = row[0], row[1]
@@ -330,14 +469,14 @@ async def api_get_fx_rates():
     return {"INR": inr, "EUR": eur}
 
 @app.get("/api/trades")
-async def get_trades():
+async def get_trades(user_id: int = Depends(auth.get_current_user)):
     import aiosqlite
     trades = []
-    config = await database.get_bot_config()
+    config = await database.get_bot_config(user_id)
     mode = config.get("mode", "paper")
     
     async with aiosqlite.connect(database.DB_FILE) as db:
-        async with db.execute(f'SELECT symbol, side, fiat_currency, amount, price, fee, pnl_fiat, pnl_percent, timestamp FROM trades_{mode} ORDER BY id DESC LIMIT 50') as cursor:
+        async with db.execute(f'SELECT symbol, side, fiat_currency, amount, price, fee, pnl_fiat, pnl_percent, timestamp FROM trades_{mode} WHERE user_id = ? ORDER BY id DESC LIMIT 50', (user_id,)) as cursor:
             async for row in cursor:
                 trades.append({
                     "symbol": row[0],
@@ -386,19 +525,21 @@ async def get_ohlcv(symbol: str = "BTC/USDT", interval: str = "1h", limit: int =
     return []
 
 @app.get("/api/macro-regimes")
-async def api_get_macro_regimes(request: Request):
-    strategy = getattr(request.app.state, "strategy_engine", None)
+async def api_get_macro_regimes(request: Request, user_id: int = Depends(auth.get_current_user)):
+    ge = getattr(request.app.state, "global_engine", None)
+    strategy = ge.user_engines.get(user_id) if ge else None
     if not strategy:
         return {}
     return strategy.macro_regimes
 
 @app.post("/api/macro-regimes/refresh")
-async def api_post_macro_regimes_refresh(request: Request):
-    strategy = getattr(request.app.state, "strategy_engine", None)
+async def api_post_macro_regimes_refresh(request: Request, user_id: int = Depends(auth.get_current_user)):
+    ge = getattr(request.app.state, "global_engine", None)
+    strategy = ge.user_engines.get(user_id) if ge else None
     if not strategy:
         return {"status": "error", "message": "Strategy engine not loaded"}
     
-    config = await database.get_bot_config()
+    config = await database.get_bot_config(user_id)
     symbols = _get_parsed_symbols(config, [])
         
     if symbols:
@@ -406,16 +547,19 @@ async def api_post_macro_regimes_refresh(request: Request):
     return {"status": "success"}
 
 @app.get("/api/volume-profiles")
-async def api_get_volume_profiles(request: Request):
-    strategy = getattr(request.app.state, "strategy_engine", None)
+async def api_get_volume_profiles(request: Request, user_id: int = Depends(auth.get_current_user)):
+    ge = getattr(request.app.state, "global_engine", None)
+    strategy = ge.user_engines.get(user_id) if ge else None
     if not strategy:
         return {}
     return strategy.volume_profiles
 
 @app.get("/api/config")
-async def api_get_config(request: Request):
-    config = await database.get_bot_config()
-    strategy = request.app.state.strategy_engine
+async def api_get_config(request: Request, user_id: int = Depends(auth.get_current_user)):
+    config = await database.get_bot_config(user_id)
+    ge = getattr(request.app.state, "global_engine", None)
+    strategy = ge.user_engines.get(user_id) if ge else None
+    if not strategy: return {'status': 'error', 'message': 'Engine not started'}
     config["bot_halted"] = getattr(strategy, 'bot_halted', False)
     config["is_panic_selling"] = getattr(strategy, 'is_panic_selling', False)
     config["starting_balance"] = getattr(strategy, 'starting_balance', 10000)
@@ -439,8 +583,8 @@ async def api_get_config(request: Request):
     return config
 
 @app.put("/api/config")
-async def api_put_config(config: dict, request: Request):
-    old_config = await database.get_bot_config()
+async def api_put_config(config: dict, request: Request, user_id: int = Depends(auth.get_current_user)):
+    old_config = await database.get_bot_config(user_id)
     old_mode = old_config.get("mode", "paper")
     
     # Prevent saving masked token
@@ -450,15 +594,17 @@ async def api_put_config(config: dict, request: Request):
     if config.get("llm_api_key") and "***" in config["llm_api_key"]:
         config["llm_api_key"] = old_config.get("llm_api_key", "")
     
-    success = await database.update_bot_config(config)
+    success = await database.update_bot_config(config, user_id)
     if success:
         new_mode = config.get("mode", old_mode)
         if new_mode != old_mode:
-            strategy = request.app.state.strategy_engine
+            ge = getattr(request.app.state, "global_engine", None)
+            strategy = ge.user_engines.get(user_id) if ge else None
+            if not strategy: return {'status': 'error', 'message': 'Engine not started'}
             # Wipe memory of open positions for the old mode
             strategy.states.clear()
             # Refresh starting balance against the new mode
-            strategy.starting_balance = await database.get_balance(strategy.fiat_currency, mode=new_mode)
+            strategy.starting_balance = await database.get_balance(strategy.fiat_currency, user_id, mode=new_mode)
             logger.info(f"Mode switched from {old_mode} to {new_mode}. Cleared strategy state memory.")
             
         return {"status": "success"}
@@ -505,34 +651,36 @@ async def get_indicators(symbol: str = 'BTC/USDT', type: str = 'RSI', interval: 
     return []
 
 @app.post("/api/bot/kill")
-async def kill_bot(request: Request):
+async def kill_bot(request: Request, user_id: int = Depends(auth.get_current_user)):
     """
     Sets bot state to KILLED, closes all positions + stops bot.
     """
-    strategy = request.app.state.strategy_engine
+    ge = getattr(request.app.state, "global_engine", None)
+    strategy = ge.user_engines.get(user_id) if ge else None
+    if not strategy: return {'status': 'error', 'message': 'Engine not started'}
     strategy.bot_halted = True
     asyncio.create_task(strategy._staggered_panic_sell())
     
     # Pause the bot so it doesn't immediately buy back in
-    config = await database.get_bot_config()
+    config = await database.get_bot_config(user_id)
     config['is_paused'] = True
-    await database.update_bot_config(config)
+    await database.update_bot_config(config, user_id)
     
     return {"status": "success", "message": "Kill switch activated. Closing all positions."}
 
 @app.websocket("/ws")
 async def websocket_endpoint(websocket: WebSocket):
     ticket = websocket.query_params.get("ticket")
-    if ticket not in ws_tickets:
+    user_id = ws_tickets.pop(ticket, None)
+    if not user_id:
         await websocket.close(code=1008)
         return
-    ws_tickets.remove(ticket)
-    await manager.connect(websocket)
+    await manager.connect(websocket, user_id)
     try:
         while True:
             await websocket.receive_text()
     except WebSocketDisconnect:
-        manager.disconnect(websocket)
+        manager.disconnect(websocket, user_id)
 
 @app.get("/api/health")
 async def get_health(request: Request):
@@ -540,7 +688,9 @@ async def get_health(request: Request):
     start = time.time()
     db_status = "ok"
     try:
-        await database.get_bot_config()
+        import aiosqlite
+        async with aiosqlite.connect(database.DB_FILE) as db:
+            await db.execute("SELECT 1")
     except Exception:
         db_status = "error"
     db_latency = int((time.time() - start) * 1000)
@@ -576,27 +726,29 @@ async def get_health(request: Request):
     }
 
 @app.post("/api/bot/pause")
-async def pause_bot():
-    config = await database.get_bot_config()
+async def pause_bot(user_id: int = Depends(auth.get_current_user)):
+    config = await database.get_bot_config(user_id)
     config['is_paused'] = True
-    await database.update_bot_config(config)
+    await database.update_bot_config(config, user_id)
     return {"status": "success", "message": "Bot paused. Will not open new positions."}
 
 @app.post("/api/bot/resume")
-async def resume_bot(request: Request):
-    strategy = request.app.state.strategy_engine
+async def resume_bot(request: Request, user_id: int = Depends(auth.get_current_user)):
+    ge = getattr(request.app.state, "global_engine", None)
+    strategy = ge.user_engines.get(user_id) if ge else None
+    if not strategy: return {'status': 'error', 'message': 'Engine not started'}
     strategy.bot_halted = False
     
-    config = await database.get_bot_config()
+    config = await database.get_bot_config(user_id)
     config['is_paused'] = False
-    await database.update_bot_config(config)
+    await database.update_bot_config(config, user_id)
     return {"status": "success", "message": "Bot resumed. Will resume strategy execution."}
 
 @app.post("/api/bot/test-telegram")
-async def test_telegram():
+async def test_telegram(user_id: int = Depends(auth.get_current_user)):
     from utils import send_telegram_alert
     try:
-        config = await database.get_bot_config()
+        config = await database.get_bot_config(user_id)
         token = config.get("telegram_bot_token")
         chat_id = config.get("telegram_chat_id")
         
@@ -618,7 +770,7 @@ class OrderRequest(BaseModel):
     type: str = "market"
 
 @app.post("/api/orders")
-async def manual_order(order: OrderRequest, request: Request):
+async def manual_order(order: OrderRequest, request: Request, user_id: int = Depends(auth.get_current_user)):
     from fastapi import HTTPException
     import math
     
@@ -628,7 +780,7 @@ async def manual_order(order: OrderRequest, request: Request):
     if order.side.lower() not in ['buy', 'sell']:
         raise HTTPException(status_code=400, detail="Side must be 'buy' or 'sell'")
         
-    config = await database.get_bot_config()
+    config = await database.get_bot_config(user_id)
     allowed_symbols = _get_parsed_symbols(config)
     if order.symbol not in allowed_symbols:
         raise HTTPException(status_code=400, detail=f"Symbol {order.symbol} is not in the allowed watchlist")
@@ -636,7 +788,8 @@ async def manual_order(order: OrderRequest, request: Request):
     mode = config.get("mode", "paper")
     fee_rate = config.get("fee_rate", 0.001)
     
-    strategy = getattr(request.app.state, "strategy_engine", None)
+    ge = getattr(request.app.state, "global_engine", None)
+    strategy = ge.user_engines.get(user_id) if ge else None
     if strategy and order.symbol in strategy.states:
         st = strategy.states[order.symbol]
         if st.order_pending:
@@ -681,7 +834,7 @@ async def manual_order(order: OrderRequest, request: Request):
             exec_amount = float(resp['total_quantity'])
 
     if order.side.lower() == 'sell':
-        pos = await database.get_position(order.symbol, mode=mode)
+        pos = await database.get_position(order.symbol, user_id, mode=mode)
         if pos:
             avg_price = pos.get('average_price_usd', 0)
             if avg_price > 0:
@@ -692,6 +845,7 @@ async def manual_order(order: OrderRequest, request: Request):
 
     success = await database.execute_trade(
         symbol=order.symbol,
+        user_id=user_id,
         side=order.side.lower(),
         fiat_currency="USD",
         amount=exec_amount,
@@ -717,9 +871,9 @@ class BacktestRequest(BaseModel):
     limit: int = 2000
 
 @app.post("/api/backtest/run")
-async def run_backtest_endpoint(req: BacktestRequest):
+async def run_backtest_endpoint(req: BacktestRequest, user_id: int = Depends(auth.get_current_user)):
     from backtest import run_backtest
-    config = await database.get_bot_config()
+    config = await database.get_bot_config(user_id)
     result = await run_backtest(req.symbol, req.interval, req.limit, config)
     if not result:
         raise HTTPException(status_code=400, detail="Not enough data to run backtest")
@@ -729,22 +883,23 @@ async def run_backtest_endpoint(req: BacktestRequest):
     return {"status": "success", "result": result}
 
 @app.get("/api/backtest/latest")
-async def get_latest_backtest():
+async def get_latest_backtest(user_id: int = Depends(auth.get_current_user)):
     from fastapi import HTTPException
     import aiosqlite
     async with aiosqlite.connect(database.DB_FILE) as db:
         db.row_factory = aiosqlite.Row
-        async with db.execute('SELECT * FROM backtest_results WHERE is_mock = 0 ORDER BY timestamp DESC LIMIT 1') as cur:
+        async with db.execute('SELECT * FROM backtest_results WHERE is_mock = 0 AND user_id = ? ORDER BY timestamp DESC LIMIT 1', (user_id,)) as cur:
             row = await cur.fetchone()
             if not row:
                 return None
             return dict(row)
 
 @app.get("/api/report/summary")
-async def get_report_summary(request: Request):
+async def get_report_summary(request: Request, user_id: int = Depends(auth.get_current_user)):
     try:
         from llm_report import generate_system_summary
-        strategy = getattr(request.app.state, "strategy_engine", None)
+        ge = getattr(request.app.state, "global_engine", None)
+        strategy = ge.user_engines.get(user_id) if ge else None
         report_md = await generate_system_summary(strategy)
         return {"status": "success", "report": report_md}
     except Exception as e:
@@ -752,10 +907,11 @@ async def get_report_summary(request: Request):
         return {"status": "error", "message": f"Server error: {str(e)}"}
 
 @app.get("/api/report/suggestions")
-async def get_report_suggestions(request: Request):
+async def get_report_suggestions(request: Request, user_id: int = Depends(auth.get_current_user)):
     try:
         from llm_report import generate_trade_suggestions
-        strategy = getattr(request.app.state, "strategy_engine", None)
+        ge = getattr(request.app.state, "global_engine", None)
+        strategy = ge.user_engines.get(user_id) if ge else None
         report_md = await generate_trade_suggestions(strategy)
         return {"status": "success", "report": report_md}
     except Exception as e:
