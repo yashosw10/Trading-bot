@@ -113,7 +113,7 @@ export default function HistoryPage() {
           <button 
             onClick={downloadCSV}
             disabled={!trades || trades.length === 0}
-            className="flex items-center gap-2 px-4 py-2.5 rounded-xl liquid-glass-button text-sm font-medium disabled:opacity-50"
+            className="flex items-center gap-2 px-4 py-2.5 rounded-xl border border-border bg-surface hover:bg-surface-secondary text-neutral-600 dark:text-neutral-300 rounded-none text-sm font-medium disabled:opacity-50"
           >
             <Download className="w-4 h-4" />
             <span className="hidden sm:inline">Export CSV</span>
@@ -125,12 +125,12 @@ export default function HistoryPage() {
         <EntryExitAnalysis />
       </div>
 
-      <div className="liquid-glass-card overflow-hidden flex flex-col min-h-[600px]">
+      <div className="border border-border bg-surface rounded-none overflow-hidden flex flex-col min-h-[600px]">
         <div className="flex-1 overflow-x-auto">
           {isLoading ? (
             <div className="p-6 space-y-4">
               {[...Array(10)].map((_, i) => (
-                <div key={i} className="h-12 w-full rounded-lg glass-skeleton" />
+                <div key={i} className="h-12 w-full rounded-lg bg-surface-secondary animate-pulse" />
               ))}
             </div>
           ) : isError ? (

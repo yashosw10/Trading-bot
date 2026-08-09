@@ -56,11 +56,11 @@ export default function StrategyTuningPanel() {
   };
 
   if (isLoading) {
-    return <div className="liquid-glass-card p-6 h-64 glass-skeleton rounded-2xl" />;
+    return <div className="border border-border bg-surface rounded-none p-6 h-64 bg-surface-secondary animate-pulse rounded-2xl" />;
   }
 
   return (
-    <div className="liquid-glass-card p-6 border border-blue-500/10">
+    <div className="border border-border bg-surface rounded-none p-6 border border-blue-500/10">
       <div className="flex items-center justify-between mb-6">
         <h3 className="text-lg font-semibold flex items-center gap-2">
           <Sliders className="w-5 h-5 text-blue-500" />

@@ -6,6 +6,7 @@ import { api } from "@/lib/api";
 import { TrendingUp, TrendingDown, Activity } from "lucide-react";
 import { LineChart, Line, ResponsiveContainer, YAxis } from "recharts";
 import GlassCard from "@/components/ui/GlassCard";
+import CryptoIcon from "@/components/ui/CryptoIcon";
 
 interface CoinRowProps {
   symbol: string;
@@ -27,20 +28,16 @@ function CoinRow({ symbol, isActive, onClick }: CoinRowProps) {
   return (
     <button
       onClick={onClick}
-      className={`w-full flex items-center justify-between p-3 rounded-xl transition-all ${
+      className={`w-full flex items-center justify-between p-3 rounded-none transition-colors border-b border-border last:border-b-0 ${
         isActive 
-          ? 'bg-blue-500/10 border border-blue-500/30 shadow-[0_0_15px_rgba(59,130,246,0.1)]' 
-          : 'bg-black/5 dark:bg-white/5 border border-transparent hover:bg-black/10 dark:hover:bg-white/10'
+          ? 'bg-surface-secondary' 
+          : 'bg-surface hover:bg-surface-secondary'
       }`}
     >
       <div className="flex items-center gap-3">
-        <div className={`w-8 h-8 rounded-full flex items-center justify-center font-bold text-xs ${
-          isActive ? 'bg-blue-500 text-white' : 'bg-black/10 dark:bg-white/10 text-neutral-500'
-        }`}>
-          {symbol.split('/')[0].substring(0, 3)}
-        </div>
+        <CryptoIcon symbol={symbol} size={32} />
         <div className="text-left">
-          <p className={`font-bold text-sm ${isActive ? 'text-blue-500' : 'text-neutral-900 dark:text-white'}`}>
+          <p className={`font-bold text-sm ${isActive ? 'text-black dark:text-white' : 'text-neutral-900 dark:text-white'}`}>
             {symbol.split('/')[0]}
           </p>
           <p className="text-xs text-neutral-500">USDT</p>
@@ -55,7 +52,7 @@ function CoinRow({ symbol, isActive, onClick }: CoinRowProps) {
               <Line 
                 type="monotone" 
                 dataKey="val" 
-                stroke={isPositive ? '#22c55e' : '#ef4444'} 
+                stroke={isPositive ? 'var(--chart-green)' : 'var(--chart-red)'} 
                 strokeWidth={1.5} 
                 dot={false} 
                 isAnimationActive={false}
@@ -73,7 +70,7 @@ function CoinRow({ symbol, isActive, onClick }: CoinRowProps) {
         <p className="font-mono font-bold text-sm text-neutral-900 dark:text-white">
           {price > 0 ? `$${price.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 6 })}` : '---'}
         </p>
-        <p className={`text-xs font-semibold flex items-center justify-end gap-0.5 ${isPositive ? 'text-green-500' : 'text-red-500'}`}>
+        <p className={`text-xs font-semibold flex items-center justify-end gap-0.5 ${isPositive ? 'text-[var(--chart-green)]' : 'text-[var(--chart-red)]'}`}>
           {isPositive ? <TrendingUp className="w-3 h-3" /> : <TrendingDown className="w-3 h-3" />}
           {Math.abs(change).toFixed(2)}%
         </p>
@@ -90,14 +87,14 @@ export default function MarketOverview({ activeCoin, onSelect }: { activeCoin: s
   const coins = config?.symbols || [];
 
   return (
-    <GlassCard className="overflow-hidden">
-      <div className="p-4 border-b border-black/5 dark:border-white/5 flex items-center justify-between">
-        <h3 className="text-sm font-semibold flex items-center gap-2">
-          <Activity className="w-4 h-4 text-blue-500" />
+    <GlassCard className="overflow-hidden border border-border bg-surface rounded-none">
+      <div className="p-4 border-b border-border flex items-center justify-between">
+        <h3 className="text-sm font-semibold flex items-center gap-2 text-black dark:text-white">
+          <Activity className="w-4 h-4" />
           Markets
         </h3>
       </div>
-      <div className="p-3 space-y-2">
+      <div className="flex flex-col">
         {coins.map((coin: string) => (
           <CoinRow 
             key={coin} 

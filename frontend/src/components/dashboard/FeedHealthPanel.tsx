@@ -26,16 +26,16 @@ export default function FeedHealthPanel() {
   const StatusDot = ({ status }: { status?: string }) => {
     if (!status) return <span className="w-2.5 h-2.5 rounded-full bg-neutral-300 dark:bg-neutral-700 animate-pulse shrink-0" />;
     if (status === 'healthy' || status === 'connected' || status === 'ok') {
-      return <span className="w-2.5 h-2.5 rounded-full bg-green-500 shadow-[0_0_8px_rgba(34,197,94,0.5)] shrink-0" />;
+      return <span className="w-2.5 h-2.5 bg-[var(--chart-green)] shrink-0" />;
     }
-    return <span className="w-2.5 h-2.5 rounded-full bg-red-500 shadow-[0_0_8px_rgba(239,68,68,0.5)] animate-pulse shrink-0" />;
+    return <span className="w-2.5 h-2.5 bg-[var(--chart-red)] animate-pulse shrink-0" />;
   };
 
   return (
-    <div className="liquid-glass-card overflow-hidden">
-      <div className="p-4 border-b border-black/5 dark:border-white/5 flex items-center justify-between">
-        <h3 className="text-sm font-semibold flex items-center gap-2">
-          <Activity className="w-4 h-4 text-neutral-500" />
+    <div className="border border-border bg-surface rounded-none overflow-hidden">
+      <div className="p-4 border-b border-border flex items-center justify-between">
+        <h3 className="text-sm font-semibold flex items-center gap-2 text-black dark:text-white">
+          <Activity className="w-4 h-4" />
           System Health
         </h3>
         {lastUpdated && (
@@ -46,9 +46,9 @@ export default function FeedHealthPanel() {
       </div>
 
       <div className="p-4 grid grid-cols-1 sm:grid-cols-3 xl:grid-cols-1 gap-3">
-        <div className="bg-black/5 dark:bg-white/5 rounded-xl p-3 flex items-center gap-3 min-w-0">
-          <div className="w-10 h-10 rounded-full bg-blue-500/10 flex items-center justify-center shrink-0">
-            <Database className="w-5 h-5 text-blue-500" />
+        <div className="border border-border bg-background p-3 flex items-center gap-3 min-w-0">
+          <div className="w-10 h-10 bg-surface-secondary flex items-center justify-center shrink-0">
+            <Database className="w-5 h-5 text-black dark:text-white" />
           </div>
           <div className="flex-1 min-w-0">
             <p className="text-xs text-neutral-500 font-medium uppercase tracking-wider mb-1 truncate">Database</p>
@@ -62,9 +62,9 @@ export default function FeedHealthPanel() {
           </div>
         </div>
 
-        <div className="bg-black/5 dark:bg-white/5 rounded-xl p-3 flex items-center gap-3 min-w-0">
-          <div className="w-10 h-10 rounded-full bg-purple-500/10 flex items-center justify-center shrink-0">
-            <Radio className="w-5 h-5 text-purple-500" />
+        <div className="border border-border bg-background p-3 flex items-center gap-3 min-w-0">
+          <div className="w-10 h-10 bg-surface-secondary flex items-center justify-center shrink-0">
+            <Radio className="w-5 h-5 text-black dark:text-white" />
           </div>
           <div className="flex-1 min-w-0">
             <p className="text-xs text-neutral-500 font-medium uppercase tracking-wider mb-1 truncate">WebSocket</p>
@@ -78,9 +78,9 @@ export default function FeedHealthPanel() {
           </div>
         </div>
 
-        <div className="bg-black/5 dark:bg-white/5 rounded-xl p-3 flex items-center gap-3 min-w-0">
-          <div className="w-10 h-10 rounded-full bg-emerald-500/10 flex items-center justify-center shrink-0">
-            <Server className="w-5 h-5 text-emerald-500" />
+        <div className="border border-border bg-background p-3 flex items-center gap-3 min-w-0">
+          <div className="w-10 h-10 bg-surface-secondary flex items-center justify-center shrink-0">
+            <Server className="w-5 h-5 text-black dark:text-white" />
           </div>
           <div className="flex-1 min-w-0">
             <p className="text-xs text-neutral-500 font-medium uppercase tracking-wider mb-1 truncate">Exchange Feed</p>

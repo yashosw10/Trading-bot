@@ -47,15 +47,15 @@ export default function Home() {
         </div>
         
         {/* Currency Preference Selector */}
-        <div className="liquid-glass-card p-1 flex bg-black/5 dark:bg-white/5 rounded-xl">
+        <div className="flex border border-border bg-surface">
           {(["USD", "INR", "EUR"] as Currency[]).map((cur) => (
             <button
               key={cur}
               onClick={() => setCurrencyPref(cur)}
-              className={`px-4 py-1.5 rounded-lg text-sm font-medium transition-all ${
+              className={`px-4 py-2 text-sm font-medium transition-colors ${
                 currencyPref === cur
-                  ? "bg-white dark:bg-neutral-800 shadow-sm text-neutral-900 dark:text-white"
-                  : "text-neutral-500 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-white"
+                  ? "bg-black text-white dark:bg-white dark:text-black"
+                  : "text-neutral-500 hover:bg-surface-secondary dark:text-neutral-400"
               }`}
             >
               {cur}
@@ -76,15 +76,15 @@ export default function Home() {
           <PortfolioSummary currency={currencyPref} />
           
           <div>
-            <div className="flex gap-2 mb-3 overflow-x-auto pb-1 no-scrollbar">
+            <div className="flex gap-0 border-b border-border mb-4 overflow-x-auto no-scrollbar">
               {coins.map(coin => (
                 <button
                   key={coin}
                   onClick={() => handleSetCoin(coin)}
-                  className={`px-3 py-1.5 rounded-lg text-sm font-medium transition-colors whitespace-nowrap
+                  className={`px-4 py-2 text-sm font-medium transition-colors whitespace-nowrap border-b-2
                     ${activeCoin === coin 
-                      ? 'bg-blue-500 text-white shadow-[0_0_10px_rgba(59,130,246,0.3)]' 
-                      : 'bg-black/5 dark:bg-white/5 text-neutral-500 hover:bg-black/10 dark:hover:bg-white/10'}`}
+                      ? 'border-black text-black dark:border-white dark:text-white' 
+                      : 'border-transparent text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-300'}`}
                 >
                   {coin.replace("/USDT", "")}
                 </button>
@@ -101,8 +101,7 @@ export default function Home() {
           <RecentTrades />
         </div>
 
-        {/* Right Column: Actions */}
-        <div className="space-y-6 xl:sticky xl:top-6 self-start">
+        <div className="space-y-6 lg:sticky lg:top-4 self-start flex-shrink-0 w-full xl:w-[330px]">
           <ManualOrder />
           <FundManagement defaultCurrency={currencyPref} />
         </div>

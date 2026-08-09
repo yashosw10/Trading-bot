@@ -49,11 +49,11 @@ export default function RiskLimitsPanel() {
   };
 
   if (isLoading) {
-    return <div className="liquid-glass-card p-6 h-64 glass-skeleton rounded-2xl" />;
+    return <div className="border border-border bg-surface rounded-none p-6 h-64 bg-surface-secondary animate-pulse rounded-2xl" />;
   }
 
   return (
-    <div className="liquid-glass-card p-6 border border-red-500/10">
+    <div className="border border-border bg-surface rounded-none p-6 border border-red-500/10">
       <h3 className="text-lg font-semibold mb-6 flex items-center gap-2">
         <ShieldAlert className="w-5 h-5 text-red-500" />
         Risk Limits
@@ -150,7 +150,7 @@ export default function RiskLimitsPanel() {
                 toast.error(e.message || "Failed to test telegram");
               }
             }}
-            className="flex-1 liquid-glass-button bg-purple-500/10 text-purple-600 dark:text-purple-400 py-3 font-semibold hover:bg-purple-500/20 transition-colors flex items-center justify-center gap-2"
+            className="flex-1 border border-border bg-surface hover:bg-surface-secondary text-neutral-600 dark:text-neutral-300 rounded-none bg-purple-500/10 text-purple-600 dark:text-purple-400 py-3 font-semibold hover:bg-purple-500/20 transition-colors flex items-center justify-center gap-2"
           >
             <ShieldAlert className="w-4 h-4" />
             Test Alert

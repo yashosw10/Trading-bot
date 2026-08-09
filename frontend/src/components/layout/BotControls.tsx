@@ -42,23 +42,23 @@ export default function BotControls() {
   return (
     <div className="flex items-center gap-2">
       {/* Paper/Live Toggle */}
-      <div className="flex items-center bg-black/5 dark:bg-white/5 p-1 rounded-xl">
+      <div className="flex items-center border border-border bg-surface">
         <button
           onClick={() => toggleModeMutation.mutate('paper')}
-          className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-colors ${
+          className={`px-3 py-1.5 text-xs font-bold transition-colors ${
             config.mode === 'paper'
-              ? 'bg-blue-500 text-white shadow-sm'
-              : 'text-neutral-500 hover:text-neutral-700 dark:hover:text-neutral-300'
+              ? 'bg-black text-white dark:bg-white dark:text-black'
+              : 'text-neutral-500 hover:bg-surface-secondary'
           }`}
         >
           PAPER
         </button>
         <button
           onClick={() => toggleModeMutation.mutate('live')}
-          className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-colors flex items-center gap-1 ${
+          className={`px-3 py-1.5 text-xs font-bold transition-colors flex items-center gap-1 ${
             config.mode === 'live'
-              ? 'bg-amber-500 text-white shadow-sm'
-              : 'text-neutral-500 hover:text-neutral-700 dark:hover:text-neutral-300'
+              ? 'bg-black text-white dark:bg-white dark:text-black'
+              : 'text-neutral-500 hover:bg-surface-secondary'
           }`}
         >
           <Zap className="w-3 h-3" /> LIVE
@@ -69,7 +69,7 @@ export default function BotControls() {
       {config.is_panic_selling ? (
         <button
           disabled
-          className="p-2.5 rounded-xl liquid-glass-button text-red-500 animate-pulse"
+          className="p-2 border border-border bg-surface text-red-500 animate-pulse"
           title="Panic Selling..."
         >
           <div className="w-5 h-5 border-2 border-red-500 border-t-transparent rounded-full animate-spin" />
@@ -77,7 +77,7 @@ export default function BotControls() {
       ) : (config.is_paused || config.bot_halted) ? (
         <button
           onClick={() => resumeMutation.mutate()}
-          className="p-2.5 rounded-xl liquid-glass-button text-neutral-600 dark:text-neutral-300 hover:text-green-500 dark:hover:text-green-400"
+          className="p-2 border border-border bg-surface hover:bg-surface-secondary text-neutral-600 dark:text-neutral-300"
           title="Resume Bot"
         >
           <Play className="w-5 h-5" />
@@ -85,7 +85,7 @@ export default function BotControls() {
       ) : (
         <button
           onClick={() => pauseMutation.mutate()}
-          className="p-2.5 rounded-xl liquid-glass-button text-neutral-600 dark:text-neutral-300 hover:text-amber-500 dark:hover:text-amber-400"
+          className="p-2 border border-border bg-surface hover:bg-surface-secondary text-neutral-600 dark:text-neutral-300"
           title="Pause Bot"
         >
           <Pause className="w-5 h-5" />

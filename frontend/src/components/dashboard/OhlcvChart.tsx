@@ -9,11 +9,12 @@ import CustomSelect from "../ui/CustomSelect";
 import { useMemo, useState } from "react";
 import { useTheme } from "next-themes";
 import GlassCard from "@/components/ui/GlassCard";
+import CryptoIcon from "@/components/ui/CryptoIcon";
 
 export default function OhlcvChart({ activeCoin = "BTC/USDT" }: { activeCoin?: string }) {
   const { theme } = useTheme();
-  const lineColor = theme === 'dark' ? '#a855f7' : '#111111';
-  const volumeColor = theme === 'dark' ? '#6b7280' : '#9ca3af';
+  const lineColor = theme === 'dark' ? '#ffffff' : '#111111';
+  const volumeColor = theme === 'dark' ? '#333333' : '#e5e5e5';
   const [timeRange, setTimeRange] = useState("1 Hour");
   const [indicatorType, setIndicatorType] = useState("NONE");
   
@@ -81,10 +82,10 @@ export default function OhlcvChart({ activeCoin = "BTC/USDT" }: { activeCoin?: s
   const indicators = ['NONE', 'SMA', 'EMA', 'BOLLINGER', 'RSI', 'MACD'];
 
   return (
-    <GlassCard className="overflow-hidden" isUpdating={isLoading}>
-      <div className="p-6 border-b border-black/5 dark:border-white/5 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
-        <h3 className="text-lg font-semibold flex items-center gap-2">
-          <BarChart2 className="w-5 h-5 text-neutral-500" />
+    <GlassCard className="overflow-hidden border border-border bg-surface rounded-none" isUpdating={isLoading}>
+      <div className="p-6 border-b border-border flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+        <h3 className="text-lg font-semibold flex items-center gap-2 text-black dark:text-white">
+          <CryptoIcon symbol={activeCoin} size={24} />
           {activeCoin} Price Chart
         </h3>
         
@@ -97,15 +98,15 @@ export default function OhlcvChart({ activeCoin = "BTC/USDT" }: { activeCoin?: s
             />
           </div>
 
-          <div className="flex gap-1 bg-black/5 dark:bg-white/5 p-1 rounded-xl">
+          <div className="flex gap-1 border border-border bg-surface">
             {ranges.map((tr) => (
               <button
                 key={tr}
                 onClick={() => setTimeRange(tr)}
-                className={`px-3 py-1 text-sm font-medium rounded-lg transition-colors whitespace-nowrap ${
+                className={`px-4 py-1.5 text-sm font-medium transition-colors whitespace-nowrap ${
                   timeRange === tr 
-                    ? 'bg-white/50 dark:bg-black/50 text-neutral-900 dark:text-white shadow-sm' 
-                    : 'text-neutral-500 hover:text-neutral-700 dark:hover:text-neutral-300'
+                    ? 'bg-black text-white dark:bg-white dark:text-black' 
+                    : 'text-neutral-500 hover:bg-surface-secondary dark:text-neutral-400'
                 }`}
               >
                 {tr}
@@ -117,21 +118,21 @@ export default function OhlcvChart({ activeCoin = "BTC/USDT" }: { activeCoin?: s
 
       <div className="p-6 h-[400px] w-full">
         {isLoading ? (
-          <div className="w-full h-full glass-skeleton rounded-xl" />
+          <div className="w-full h-full bg-surface-secondary animate-pulse" />
         ) : !hasData ? (
-          <div className="flex flex-col items-center justify-center h-full text-neutral-500 dark:text-neutral-400 text-sm">
+          <div className="flex flex-col items-center justify-center h-full text-neutral-500 text-sm">
             <BarChart2 className="w-8 h-8 opacity-50 mb-3" />
             Not enough data for chart.
           </div>
         ) : (
           <ResponsiveContainer width="100%" height="100%">
             <ComposedChart data={chartData} margin={{ top: 10, right: 10, left: 10, bottom: 0 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.1)" vertical={false} />
+              <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
               <XAxis 
                 dataKey="time" 
                 axisLine={false} 
                 tickLine={false} 
-                tick={{ fontSize: 12, fill: '#888' }} 
+                tick={{ fontSize: 12, fill: 'var(--text-muted)' }} 
                 dy={10}
               />
               <YAxis 
@@ -141,7 +142,7 @@ export default function OhlcvChart({ activeCoin = "BTC/USDT" }: { activeCoin?: s
                 width={70}
                 axisLine={false} 
                 tickLine={false} 
-                tick={{ fontSize: 12, fill: '#888' }}
+                tick={{ fontSize: 12, fill: 'var(--text-muted)' }}
                 tickFormatter={(value) => `$${value.toLocaleString(undefined, { maximumFractionDigits: 2 })}`}
               />
               <YAxis 
@@ -150,7 +151,7 @@ export default function OhlcvChart({ activeCoin = "BTC/USDT" }: { activeCoin?: s
                 width={50} 
                 axisLine={false} 
                 tickLine={false} 
-                tick={{ fontSize: 12, fill: '#888' }}
+                tick={{ fontSize: 12, fill: 'var(--text-muted)' }}
                 tickFormatter={(v) => `${(v/1000).toFixed(1)}K`} 
               />
               {(indicatorType === 'RSI' || indicatorType === 'MACD') && (
@@ -159,19 +160,18 @@ export default function OhlcvChart({ activeCoin = "BTC/USDT" }: { activeCoin?: s
                   orientation="right" 
                   axisLine={false} 
                   tickLine={false} 
-                  tick={{ fontSize: 12, fill: '#888' }}
+                  tick={{ fontSize: 12, fill: 'var(--text-muted)' }}
                 />
               )}
               <Tooltip 
                 contentStyle={{ 
-                  backgroundColor: 'rgba(28, 28, 30, 0.9)', 
-                  backdropFilter: 'blur(12px)',
-                  border: '1px solid rgba(255,255,255,0.1)',
-                  borderRadius: '12px',
-                  color: '#fff'
+                  backgroundColor: 'var(--surface)', 
+                  border: '1px solid var(--border)',
+                  borderRadius: '0',
+                  color: 'var(--text-primary)'
                 }}
-                itemStyle={{ color: '#fff', fontWeight: 'bold' }}
-                labelStyle={{ color: '#888', marginBottom: '8px' }}
+                itemStyle={{ color: 'var(--text-primary)', fontWeight: 'bold' }}
+                labelStyle={{ color: 'var(--text-muted)', marginBottom: '8px' }}
                 labelFormatter={(label, payload) => payload && payload.length > 0 ? payload[0].payload.fullTime : label}
                 formatter={(value: any, name: any) => {
                   const valNum = Number(value || 0);
@@ -180,7 +180,7 @@ export default function OhlcvChart({ activeCoin = "BTC/USDT" }: { activeCoin?: s
                   return [value, name];
                 }}
               />
-              <Bar yAxisId="volume" dataKey="volume" fill={volumeColor} opacity={0.3} radius={[4,4,0,0]} />
+              <Bar yAxisId="volume" dataKey="volume" fill={volumeColor} opacity={1} radius={[0,0,0,0]} />
               
               <Line 
                 yAxisId="price"
@@ -237,12 +237,12 @@ export default function OhlcvChart({ activeCoin = "BTC/USDT" }: { activeCoin?: s
                       key={`${t.timestamp}-${t.side}-${t.price}`}
                       x={closest.time}
                       yAxisId="price"
-                      stroke={isBuy ? '#22c55e' : '#ef4444'}
+                      stroke={isBuy ? 'var(--chart-green)' : 'var(--chart-red)'}
                       strokeDasharray="3 3"
                       label={{ 
                         position: isBuy ? 'insideBottomLeft' : 'top',
                         value: `${isBuy ? '▲ BUY' : '▼ SELL'} ${priceLabel}`.trim(), 
-                        fill: isBuy ? '#22c55e' : '#ef4444', 
+                        fill: isBuy ? 'var(--chart-green)' : 'var(--chart-red)', 
                         fontSize: 10,
                         fontWeight: 'bold'
                       }}

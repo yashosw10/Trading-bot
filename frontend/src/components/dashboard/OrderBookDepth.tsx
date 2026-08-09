@@ -68,17 +68,17 @@ const OrderBookDepthComponent = ({ symbol = "BTC/USDT" }: { symbol?: string }) =
   }, [bids, asks]);
 
   return (
-    <div className="liquid-glass-card overflow-hidden">
-      <div className="p-6 border-b border-black/5 dark:border-white/5 flex items-center justify-between">
-        <h3 className="text-lg font-semibold flex items-center gap-2">
-          <Layers className="w-5 h-5 text-neutral-500" />
+    <div className="border border-border bg-surface rounded-none overflow-hidden">
+      <div className="p-6 border-b border-border flex items-center justify-between">
+        <h3 className="text-lg font-semibold flex items-center gap-2 text-black dark:text-white">
+          <Layers className="w-5 h-5" />
           Order Book Depth
         </h3>
       </div>
 
       <div className="p-6 h-[300px] w-full">
         {chartData.length === 0 ? (
-          <div className="w-full h-full glass-skeleton rounded-xl" />
+          <div className="w-full h-full bg-surface-secondary animate-pulse" />
         ) : (
           <ResponsiveContainer width="100%" height="100%">
             <AreaChart data={chartData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
@@ -92,47 +92,48 @@ const OrderBookDepthComponent = ({ symbol = "BTC/USDT" }: { symbol?: string }) =
                   <stop offset="95%" stopColor="#ef4444" stopOpacity={0} />
                 </linearGradient>
               </defs>
-              <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.05)" vertical={false} />
+              <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
               <XAxis 
                 dataKey="price" 
                 type="number" 
                 domain={['dataMin', 'dataMax']} 
                 axisLine={false} 
                 tickLine={false} 
-                tick={{ fontSize: 12, fill: '#888' }}
+                tick={{ fontSize: 12, fill: 'var(--text-muted)' }}
                 tickFormatter={(val) => val.toLocaleString(undefined, { maximumFractionDigits: 0 })}
               />
               <YAxis 
                 axisLine={false} 
                 tickLine={false} 
-                tick={{ fontSize: 12, fill: '#888' }}
+                tick={{ fontSize: 12, fill: 'var(--text-muted)' }}
                 tickFormatter={(val) => val.toFixed(1)}
               />
               <Tooltip 
                 contentStyle={{ 
-                  backgroundColor: 'rgba(28, 28, 30, 0.8)', 
-                  backdropFilter: 'blur(12px)',
-                  border: '1px solid rgba(255,255,255,0.1)',
-                  borderRadius: '12px',
-                  color: '#fff'
+                  backgroundColor: 'var(--surface)', 
+                  border: '1px solid var(--border)',
+                  borderRadius: '0',
+                  color: 'var(--text-primary)'
                 }}
                 labelFormatter={(label) => `Price: $${Number(label).toFixed(2)}`}
               />
-              <ReferenceLine x={midPrice} stroke="#ffffff" strokeDasharray="3 3" opacity={0.5} />
+              <ReferenceLine x={midPrice} stroke="var(--border-strong)" strokeDasharray="3 3" />
               
               <Area 
                 type="step" 
                 dataKey="bidCumQty" 
-                stroke="#22c55e" 
-                fill="url(#colorBid)" 
+                stroke="var(--chart-green)" 
+                fill="var(--chart-green)"
+                fillOpacity={0.1}
                 strokeWidth={2} 
                 animationDuration={500}
               />
               <Area 
                 type="step" 
                 dataKey="askCumQty" 
-                stroke="#ef4444" 
-                fill="url(#colorAsk)" 
+                stroke="var(--chart-red)" 
+                fill="var(--chart-red)"
+                fillOpacity={0.1}
                 strokeWidth={2} 
                 animationDuration={500}
               />

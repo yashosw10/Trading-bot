@@ -63,7 +63,7 @@ export default function ReportsPage() {
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           {/* Summary Report Card */}
-          <div className="liquid-glass-card p-6 rounded-3xl flex flex-col h-full">
+          <div className="border border-border bg-surface rounded-none p-6 rounded-3xl flex flex-col h-full">
             <div className="flex items-center justify-between mb-6">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-xl bg-blue-500/20 flex items-center justify-center">
@@ -110,7 +110,7 @@ export default function ReportsPage() {
           </div>
 
           {/* AI Suggestions Card */}
-          <div className="liquid-glass-card p-6 rounded-3xl flex flex-col h-full shadow-[0_8px_32px_rgba(168,85,247,0.1)]">
+          <div className="border border-border bg-surface rounded-none p-6 rounded-3xl flex flex-col h-full shadow-[0_8px_32px_rgba(168,85,247,0.1)]">
             <div className="flex items-center justify-between mb-6">
               <div className="flex items-center gap-3">
                 <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-purple-500/20 to-fuchsia-500/20 flex items-center justify-center border border-purple-500/20">

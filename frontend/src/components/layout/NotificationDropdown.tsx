@@ -34,7 +34,7 @@ export default function NotificationDropdown() {
     <div className="relative" ref={dropdownRef}>
       <button 
         onClick={handleToggle}
-        className="p-2.5 rounded-xl liquid-glass-button text-neutral-600 dark:text-neutral-300 relative"
+        className="p-2.5 border border-[var(--border)] bg-[var(--surface)] hover:bg-[var(--surface-secondary)] text-neutral-600 dark:text-neutral-300 rounded-none relative"
       >
         <Bell className="w-5 h-5" />
         {unreadCount > 0 && (
@@ -49,10 +49,10 @@ export default function NotificationDropdown() {
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 10, scale: 0.95 }}
             transition={{ duration: 0.15 }}
-            className="absolute right-0 mt-2 w-80 sm:w-96 liquid-glass-card border border-black/5 dark:border-white/5 shadow-2xl z-50 overflow-hidden flex flex-col"
+            className="absolute right-0 mt-2 w-80 sm:w-96 border border-[var(--border)] bg-[var(--surface)] rounded-none shadow-2xl z-50 overflow-hidden flex flex-col"
             style={{ maxHeight: "calc(100vh - 100px)" }}
           >
-            <div className="p-4 border-b border-black/5 dark:border-white/5 flex items-center justify-between bg-black/[0.02] dark:bg-white/[0.02]">
+            <div className="p-4 border-b border-[var(--border)] flex items-center justify-between bg-[var(--surface-secondary)]">
               <div className="flex items-center gap-2">
                 <BellRing className="w-4 h-4 text-neutral-500" />
                 <h3 className="font-semibold text-neutral-900 dark:text-white">Notification Log</h3>

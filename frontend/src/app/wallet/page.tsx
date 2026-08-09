@@ -45,7 +45,7 @@ export default function WalletPage() {
           </p>
         </div>
         
-        <div className="liquid-glass-card p-1 flex bg-black/5 dark:bg-white/5 rounded-xl">
+        <div className="border border-border bg-surface rounded-none p-1 flex bg-black/5 dark:bg-white/5 rounded-xl">
           {(["USD", "INR", "EUR"] as Currency[]).map((cur) => (
             <button
               key={cur}
@@ -68,7 +68,7 @@ export default function WalletPage() {
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           <FundManagement defaultCurrency={currencyPref} />
           
-          <div className="liquid-glass-card p-6 flex flex-col min-h-[400px]">
+          <div className="border border-border bg-surface rounded-none p-6 flex flex-col min-h-[400px]">
             <h3 className="text-lg font-semibold mb-6 flex items-center gap-2">
               <span className="w-8 h-8 rounded-full bg-purple-500/10 flex items-center justify-center text-purple-500">
                 <PieChartIcon className="w-4 h-4" />
@@ -78,7 +78,7 @@ export default function WalletPage() {
             
             <div className="flex-1 flex items-center justify-center">
               {isLoading ? (
-                <div className="w-48 h-48 rounded-full glass-skeleton" />
+                <div className="w-48 h-48 rounded-full bg-surface-secondary animate-pulse" />
               ) : chartData.length === 0 ? (
                 <div className="text-neutral-500 dark:text-neutral-400 text-sm">No assets found.</div>
               ) : (

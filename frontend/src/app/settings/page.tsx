@@ -41,7 +41,7 @@ export default function SettingsPage() {
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Account Details & Appearance */}
         <div className="space-y-6">
-          <div className="liquid-glass-card p-6">
+          <div className="border border-border bg-surface rounded-none p-6">
             <h3 className="text-lg font-semibold mb-6 flex items-center gap-2">
               <User className="w-5 h-5 text-neutral-500" />
               Account Details
@@ -71,7 +71,7 @@ export default function SettingsPage() {
           <RiskLimitsPanel />
           <StrategyTuningPanel />
 
-          <div className="liquid-glass-card p-6">
+          <div className="border border-border bg-surface rounded-none p-6">
             <h3 className="text-lg font-semibold mb-6 flex items-center gap-2">
               {mounted ? (theme === "dark" ? <Moon className="w-5 h-5 text-neutral-500" /> : <Sun className="w-5 h-5 text-neutral-500" />) : <Sun className="w-5 h-5 text-neutral-500" />}
               Appearance
@@ -105,7 +105,7 @@ export default function SettingsPage() {
           <TradingPairsPanel />
           <LlmSettingsPanel />
 
-          <div className="liquid-glass-card p-6 relative overflow-hidden group">
+          <div className="border border-border bg-surface rounded-none p-6 relative overflow-hidden group">
             <div className="absolute top-6 right-6">
               <span className="px-3 py-1 rounded-full bg-amber-500/10 text-amber-600 dark:text-amber-400 text-xs font-semibold uppercase tracking-wider">
                 Coming Soon
@@ -134,7 +134,7 @@ export default function SettingsPage() {
                   disabled
                 />
               </div>
-              <button type="submit" className="w-full liquid-glass-button bg-neutral-500/10 text-neutral-500 py-3 font-semibold mt-4">
+              <button type="submit" className="w-full border border-border bg-surface hover:bg-surface-secondary text-neutral-600 dark:text-neutral-300 rounded-none bg-neutral-500/10 text-neutral-500 py-3 font-semibold mt-4">
                 Update Exchange Keys
               </button>
             </form>

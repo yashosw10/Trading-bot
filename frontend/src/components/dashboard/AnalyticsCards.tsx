@@ -107,7 +107,7 @@ export default function AnalyticsCards() {
     return (
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
         {[...Array(4)].map((_, i) => (
-          <div key={i} className="h-32 rounded-2xl glass-skeleton" />
+          <div key={i} className="h-32 rounded-2xl bg-surface-secondary animate-pulse" />
         ))}
       </div>
     );
@@ -149,7 +149,7 @@ export default function AnalyticsCards() {
       {cards.map((c, i) => {
         const Icon = c.icon;
         return (
-          <div key={i} className="liquid-glass-card p-6 flex flex-col items-center justify-center text-center">
+          <div key={i} className="border border-border bg-surface rounded-none p-6 flex flex-col items-center justify-center text-center">
             <div className={`w-12 h-12 rounded-full flex items-center justify-center mb-4 ${c.bg}`}>
               <Icon className={`w-6 h-6 ${c.color}`} />
             </div>

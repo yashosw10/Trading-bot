@@ -22,7 +22,7 @@ export default function MacroRegimesPanel() {
 
   if (isLoading) {
     return (
-      <div className="liquid-glass-card p-6 h-[400px] flex items-center justify-center">
+      <div className="border border-border bg-surface rounded-none p-6 h-[400px] flex items-center justify-center">
         <div className="animate-pulse flex flex-col items-center gap-4">
           <div className="w-10 h-10 border-4 border-blue-500/30 border-t-blue-500 rounded-full animate-spin" />
           <span className="text-neutral-500">Analyzing Macro Trends...</span>
@@ -33,7 +33,7 @@ export default function MacroRegimesPanel() {
 
   if (error) {
     return (
-      <div className="liquid-glass-card p-6 h-[400px] flex items-center justify-center">
+      <div className="border border-border bg-surface rounded-none p-6 h-[400px] flex items-center justify-center">
         <span className="text-red-500/80">Failed to load macro regimes.</span>
       </div>
     );
@@ -43,7 +43,7 @@ export default function MacroRegimesPanel() {
   const symbols = Object.keys(regimes).sort();
 
   return (
-    <div className="liquid-glass-card p-6 relative overflow-hidden group">
+    <div className="border border-border bg-surface rounded-none p-6 relative overflow-hidden group">
       <div className="glass-shimmer-overlay opacity-0 group-hover:opacity-100 transition-opacity duration-700" />
       
       <div className="flex items-center justify-between mb-6">

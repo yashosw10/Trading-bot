@@ -56,7 +56,7 @@ export default function MonthlyHeatmap() {
   };
 
   return (
-    <div className="liquid-glass-card overflow-hidden">
+    <div className="border border-border bg-surface rounded-none overflow-hidden">
       <div className="p-6 border-b border-black/5 dark:border-white/5 flex items-center justify-between">
         <h3 className="text-lg font-semibold flex items-center gap-2">
           <Calendar className="w-5 h-5 text-neutral-500" />
@@ -66,7 +66,7 @@ export default function MonthlyHeatmap() {
 
       <div className="p-6">
         {isLoading ? (
-          <div className="w-full h-32 glass-skeleton rounded-xl" />
+          <div className="w-full h-32 bg-surface-secondary animate-pulse rounded-xl" />
         ) : heatmapData.length === 0 ? (
           <div className="flex flex-col items-center justify-center h-32 text-neutral-500 dark:text-neutral-400 text-sm">
             <Calendar className="w-8 h-8 opacity-50 mb-3" />

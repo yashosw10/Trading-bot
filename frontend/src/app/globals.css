@@ -4,118 +4,124 @@
 
 @theme {
   --font-sans: "Inter", "SF Pro Display", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --color-background: var(--background);
+  --color-surface: var(--surface);
+  --color-surface-secondary: var(--surface-secondary);
+  --color-surface-tertiary: var(--surface-tertiary);
+  --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
 }
 
 @layer base {
   :root {
-    --bg-base: #f5f5f7;
-    --text-primary: #111111;
-    --text-secondary: #333333;
+    --background: #ffffff;
+    --surface: #ffffff;
+    --surface-secondary: #f7f7f7;
+    --surface-tertiary: #f2f2f2;
     
-    --bg-gradient: radial-gradient(circle at 0% 0%, #a1c4fd 0%, #a1c4fd00 50%), radial-gradient(circle at 100% 100%, #ff7bc5 0%, #ff7bc500 50%), radial-gradient(circle at 100% 0%, #c2e9fb 0%, #c2e9fb00 50%), #fdfbfb;
+    --border: #dedede;
+    --border-strong: #c8c8c8;
+    
+    --text-primary: #111111;
+    --text-secondary: #555555;
+    --text-muted: #888888;
+    
+    --success: #16a34a;
+    --danger: #ef4444;
+
+    /* Chart specific semantic colors */
+    --chart-green: #16a34a;
+    --chart-red: #ef4444;
   }
 
   .dark {
-    --bg-base: #000000;
-    --text-primary: #FFFFFF;
-    --text-secondary: #DDDDDD;
+    /* For this specific fintech app, we focus on light mode reference, 
+       but keeping a sharp dark mode fallback just in case. */
+    --background: #000000;
+    --surface: #111111;
+    --surface-secondary: #1a1a1a;
+    --surface-tertiary: #222222;
     
-    --bg-gradient: radial-gradient(circle at 0% 0%, #1e1b4b 0%, #1e1b4b00 50%), radial-gradient(circle at 100% 100%, #064e3b 0%, #064e3b00 50%), radial-gradient(circle at 50% 50%, #312e81 0%, #312e8100 50%), #0f172a;
+    --border: #333333;
+    --border-strong: #444444;
+    
+    --text-primary: #ffffff;
+    --text-secondary: #aaaaaa;
+    --text-muted: #777777;
+    
+    --success: #16a34a;
+    --danger: #ef4444;
+
+    --chart-green: #16a34a;
+    --chart-red: #ef4444;
   }
 }
 
 body {
-  background-color: transparent;
+  background-color: var(--background);
   color: var(--text-primary);
 }
 
-.bg-mesh-gradient {
-  background: var(--bg-gradient);
-  background-size: cover;
-  background-attachment: fixed;
-  background-position: center;
-  transition: background 0.5s ease;
-}
-
 /* 
- * Dual-Theme Liquid Glass Utilities 
+ * Legacy Classes redefined for the new sharp aesthetic.
+ * These will be removed once verified they are no longer used in TSX files.
  */
 
+.bg-mesh-gradient {
+  background: var(--background);
+}
+
 .liquid-glass, .liquid-glass-card {
-  background: rgba(255, 255, 255, 0.15) !important;
-  backdrop-filter: blur(24px) saturate(180%) !important;
-  -webkit-backdrop-filter: blur(24px) saturate(180%) !important;
-  border: 1px solid rgba(255, 255, 255, 0.2) !important;
-  border-top: 1px solid rgba(255, 255, 255, 0.6) !important; 
-  border-left: 1px solid rgba(255, 255, 255, 0.4) !important;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 20px 40px rgba(0, 0, 0, 0.08) !important;
-  border-radius: 24px;
-  transition: all 0.3s cubic-bezier(0.25, 0.8, 0.25, 1);
-  will-change: transform, backdrop-filter, box-shadow;
+  background: var(--surface) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border: 1px solid var(--border) !important;
+  box-shadow: none !important;
+  border-radius: 0 !important;
+  transition: none;
+  will-change: auto;
 }
 
 .liquid-glass:hover, .liquid-glass-card:hover {
-  border-top: 1px solid rgba(255, 255, 255, 0.8) !important;
-  border-left: 1px solid rgba(255, 255, 255, 0.6) !important;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 30px 60px rgba(0, 0, 0, 0.12) !important;
-  transform: translateY(-2px);
+  border: 1px solid var(--border) !important;
+  box-shadow: none !important;
+  transform: none;
 }
 
 .dark .liquid-glass, .dark .liquid-glass-card {
-  background: rgba(15, 23, 42, 0.45) !important;
-  backdrop-filter: blur(24px) saturate(180%) !important;
-  -webkit-backdrop-filter: blur(24px) saturate(180%) !important;
-  border: 1px solid rgba(255, 255, 255, 0.05) !important;
-  border-top: 1px solid rgba(255, 255, 255, 0.15) !important;
-  border-left: 1px solid rgba(255, 255, 255, 0.05) !important;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 20px 40px rgba(0, 0, 0, 0.2) !important;
-  border-radius: 24px;
+  background: var(--surface) !important;
+  border: 1px solid var(--border) !important;
+  box-shadow: none !important;
+  border-radius: 0 !important;
 }
 
 .dark .liquid-glass:hover, .dark .liquid-glass-card:hover {
-  border-top: 1px solid rgba(255, 255, 255, 0.25) !important;
-  border-left: 1px solid rgba(255, 255, 255, 0.1) !important;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 30px 60px rgba(0, 0, 0, 0.3) !important;
-  transform: translateY(-2px);
-}
-
-/* Glass Data Shimmer */
-@keyframes glass-shimmer {
-  0% { transform: translateX(-150%) skewX(-15deg); }
-  100% { transform: translateX(150%) skewX(-15deg); }
+  border: 1px solid var(--border) !important;
+  box-shadow: none !important;
+  transform: none;
 }
 
 .glass-shimmer-overlay {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: linear-gradient(90deg, rgba(255,255,255,0) 0%, rgba(255,255,255,0.4) 50%, rgba(255,255,255,0) 100%);
-  animation: glass-shimmer 1.5s cubic-bezier(0.4, 0, 0.2, 1) infinite;
-  pointer-events: none;
-  z-index: 10;
+  display: none;
 }
 
 .dark .glass-shimmer-overlay {
-  background: linear-gradient(90deg, rgba(255,255,255,0) 0%, rgba(255,255,255,0.15) 50%, rgba(255,255,255,0) 100%);
+  display: none;
 }
 
-
-
 .liquid-glass-button {
-  background: var(--glass-panel);
-  -webkit-backdrop-filter: blur(10px);
-  backdrop-filter: blur(10px);
-  border: 1px solid var(--glass-border);
-  box-shadow: var(--glass-shadow), var(--glass-inner-glow);
-  border-radius: 12px;
-  transition: transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.2s ease, background 0.2s ease;
-  will-change: transform;
+  background: var(--surface);
+  backdrop-filter: none;
+  border: 1px solid var(--border);
+  box-shadow: none;
+  border-radius: 0;
+  transition: background 0.2s ease;
+  will-change: auto;
 }
 
 .liquid-glass-button:active {
-  transform: scale(0.96);
+  transform: none;
+  background: var(--surface-secondary);
 }
 
 /* Hide scrollbar globally but maintain scroll functionality */
@@ -128,19 +134,20 @@ body {
   scrollbar-width: none;  /* Firefox */
 }
 
-/* Subtle Shimmer for Skeletons */
-@keyframes shimmer {
+/* Skeleton loader adapted for flat design */
+@keyframes skeleton-shimmer {
   0% { background-position: -1000px 0; }
   100% { background-position: 1000px 0; }
 }
 
 .glass-skeleton {
-  background: linear-gradient(
+  background: var(--surface-secondary);
+  background-image: linear-gradient(
     90deg,
-    rgba(255, 255, 255, 0) 0%,
-    rgba(255, 255, 255, 0.05) 50%,
-    rgba(255, 255, 255, 0) 100%
+    transparent 0px,
+    var(--surface-tertiary) 50%,
+    transparent 100%
   );
   background-size: 1000px 100%;
-  animation: shimmer 2s infinite linear;
+  animation: skeleton-shimmer 2s infinite linear;
 }

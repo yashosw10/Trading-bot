@@ -44,6 +44,12 @@ export default function LoginPage() {
     } catch (err: any) {
       if (err.message === 'Email not verified') {
         setShowOtp(true);
+        // Automatically send initial OTP
+        fetch('/api/proxy/auth/resend-otp', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email }),
+        }).catch(console.error);
       } else {
         setError(err.message);
       }

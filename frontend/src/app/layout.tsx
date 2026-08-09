@@ -23,9 +23,6 @@ export default function RootLayout({
     <html lang="en" suppressHydrationWarning>
       <body suppressHydrationWarning className={`${inter.className} min-h-screen antialiased selection:bg-blue-500/30`}>
         
-        {/* Background Mesh Gradient */}
-        <div className="fixed inset-0 z-[-10] bg-mesh-gradient pointer-events-none" />
-        
         <ThemeProvider attribute="class" defaultTheme="system" enableSystem>
           <QueryProvider>
             {children}

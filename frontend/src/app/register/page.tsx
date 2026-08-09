@@ -61,6 +61,12 @@ export default function RegisterPage() {
 
       if (data.status === 'verification_required') {
         setShowOtp(true);
+        // Automatically send initial OTP
+        fetch('/api/proxy/auth/resend-otp', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email }),
+        }).catch(console.error);
       } else {
         document.cookie = `token=${data.token}; path=/; max-age=604800; SameSite=Lax`;
         router.push('/');

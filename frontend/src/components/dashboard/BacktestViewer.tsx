@@ -14,7 +14,7 @@ export default function BacktestViewer() {
 
   if (isLoading) {
     return (
-      <div className="glass-panel p-6 animate-pulse space-y-4">
+      <div className="border border-border bg-surface rounded-none p-6 animate-pulse space-y-4">
         <div className="h-6 w-48 bg-black/10 dark:bg-white/10 rounded"></div>
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
           {[1,2,3,4].map(i => <div key={i} className="h-24 bg-black/5 dark:bg-white/5 rounded-2xl"></div>)}
@@ -26,7 +26,7 @@ export default function BacktestViewer() {
   // Handle empty state (no backtests)
   if ((!data && !error) || (error && ((error as any).message?.includes("404") || (error as any).message?.includes("No backtest")))) {
     return (
-      <div className="glass-panel p-12 flex flex-col items-center justify-center text-center">
+      <div className="border border-border bg-surface rounded-none p-12 flex flex-col items-center justify-center text-center">
         <div className="w-16 h-16 bg-blue-500/10 rounded-full flex items-center justify-center mb-4">
           <BarChart3 className="w-8 h-8 text-blue-500" />
         </div>
@@ -43,7 +43,7 @@ export default function BacktestViewer() {
   const isMock = Boolean(data.is_mock);
 
   return (
-    <div className="glass-panel overflow-hidden">
+    <div className="border border-border bg-surface rounded-none overflow-hidden">
       {isMock && (
         <div className="bg-amber-500/10 border-b border-amber-500/20 text-amber-600 dark:text-amber-500 px-4 py-2 flex items-center justify-center gap-2 text-sm font-semibold">
           <AlertCircle className="w-4 h-4" />

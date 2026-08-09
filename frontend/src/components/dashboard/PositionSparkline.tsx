@@ -34,7 +34,7 @@ export default function PositionSparkline({ symbol, entryPrice }: PositionSparkl
   const isProfit = currentPrice >= entryPrice;
 
   if (isLoading) {
-    return <div className="w-full h-16 glass-skeleton rounded-lg opacity-50 mt-4" />;
+    return <div className="w-full h-16 bg-surface-secondary animate-pulse rounded-lg opacity-50 mt-4" />;
   }
 
   if (chartData.length === 0) {

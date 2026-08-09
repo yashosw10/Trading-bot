@@ -38,7 +38,7 @@ export default function CustomSelect({ value, onChange, options, className = "",
       <button
         type="button"
         onClick={() => setIsOpen(!isOpen)}
-        className="w-full h-full flex items-center justify-between px-3 py-2 bg-black/5 dark:bg-white/5 border border-black/10 dark:border-white/10 rounded-xl text-sm font-medium focus:outline-none focus:ring-2 focus:ring-blue-500/50 transition-colors hover:bg-black/10 dark:hover:bg-white/10"
+        className="w-full h-full flex items-center justify-between px-4 py-2 bg-background border border-border rounded-none text-sm font-medium focus:outline-none focus:border-black dark:focus:border-white transition-colors hover:bg-surface-secondary text-black dark:text-white"
       >
         <span className="truncate mr-2">{selectedOption?.label}</span>
         <ChevronDown className={`w-4 h-4 text-neutral-500 transition-transform duration-200 ${isOpen ? 'rotate-180' : ''}`} />
@@ -51,7 +51,7 @@ export default function CustomSelect({ value, onChange, options, className = "",
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -5, scale: 0.95 }}
             transition={{ duration: 0.15, ease: "easeOut" }}
-            className="absolute z-50 w-full mt-1 bg-white/80 dark:bg-[#1a1a1c]/80 backdrop-blur-xl border border-black/10 dark:border-white/10 rounded-xl shadow-xl overflow-hidden"
+            className="absolute z-50 w-full mt-1 bg-surface border border-border rounded-none shadow-sm overflow-hidden"
           >
             <div className="max-h-60 overflow-y-auto py-1 custom-scrollbar">
               {options.map((opt) => (
@@ -62,9 +62,9 @@ export default function CustomSelect({ value, onChange, options, className = "",
                     onChange(opt.value);
                     setIsOpen(false);
                   }}
-                  className={`w-full text-left px-3 py-2 text-sm transition-colors hover:bg-black/5 dark:hover:bg-white/5 ${
+                  className={`w-full text-left px-4 py-2 text-sm transition-colors hover:bg-surface-secondary ${
                     opt.value === value 
-                      ? 'bg-blue-500/10 text-blue-600 dark:text-blue-400 font-semibold' 
+                      ? 'bg-black text-white dark:bg-white dark:text-black font-semibold' 
                       : 'text-neutral-700 dark:text-neutral-300'
                   }`}
                 >

@@ -66,7 +66,7 @@ export default function PositionsPage() {
         </div>
 
         {openPositions.length > 0 && (
-          <div className="liquid-glass-card px-6 py-4 rounded-2xl flex items-center gap-6">
+          <div className="border border-border bg-surface rounded-none px-6 py-4 rounded-2xl flex items-center gap-6">
              <div>
                <p className="text-xs text-neutral-500 font-medium mb-1">Total Unrealised PnL</p>
                <div className={`text-xl font-bold flex items-center gap-1 ${connectionState === "disconnected" ? "text-neutral-500" : isTotalProfit ? "text-green-500" : "text-red-500"}`}>
@@ -95,16 +95,16 @@ export default function PositionsPage() {
       {isLoading ? (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
           {[...Array(3)].map((_, i) => (
-            <div key={i} className="h-48 w-full rounded-2xl glass-skeleton" />
+            <div key={i} className="h-48 w-full rounded-2xl bg-surface-secondary animate-pulse" />
           ))}
         </div>
       ) : isError ? (
-        <div className="text-red-500 bg-red-500/10 p-6 rounded-2xl liquid-glass-card flex items-center gap-3">
+        <div className="text-red-500 bg-red-500/10 p-6 rounded-2xl border border-border bg-surface rounded-none flex items-center gap-3">
           <Activity className="w-6 h-6" />
           <p>Failed to load positions snapshot. Ensure backend is running.</p>
         </div>
       ) : openPositions.length === 0 ? (
-        <div className="flex flex-col items-center justify-center py-24 text-neutral-500 dark:text-neutral-400 liquid-glass-card">
+        <div className="flex flex-col items-center justify-center py-24 text-neutral-500 dark:text-neutral-400 border border-border bg-surface rounded-none">
           <div className="w-16 h-16 rounded-full bg-black/5 dark:bg-white/5 flex items-center justify-center mb-4">
             <Briefcase className="w-8 h-8 opacity-50" />
           </div>
@@ -125,7 +125,7 @@ export default function PositionsPage() {
                 initial={{ opacity: 0, y: 20 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ delay: i * 0.1 }}
-                className={`liquid-glass-card p-6 relative overflow-hidden group transition-all duration-300 ${
+                className={`border border-border bg-surface rounded-none p-6 relative overflow-hidden group transition-all duration-300 ${
                   connectionState === 'disconnected' ? 'opacity-80' : isProfit ? 'shadow-[0_0_30px_rgba(34,197,94,0.05)]' : 'shadow-[0_0_30px_rgba(239,68,68,0.05)]'
                 }`}
               >

@@ -31,7 +31,7 @@ export default function EntryExitAnalysis() {
 
   if (isLoading) {
     return (
-      <div className="glass-panel p-6 animate-pulse">
+      <div className="border border-border bg-surface rounded-none p-6 animate-pulse">
         <div className="h-48 bg-black/5 dark:bg-white/5 rounded-2xl"></div>
       </div>
     );
@@ -39,7 +39,7 @@ export default function EntryExitAnalysis() {
 
   if (count === 0) {
     return (
-      <div className="glass-panel p-6 flex flex-col items-center justify-center text-center h-48">
+      <div className="border border-border bg-surface rounded-none p-6 flex flex-col items-center justify-center text-center h-48">
         <LineChart className="w-8 h-8 text-neutral-400 mb-2 opacity-50" />
         <h3 className="text-sm font-bold text-neutral-500">No MFE/MAE Data</h3>
         <p className="text-xs text-neutral-400 mt-1">Trades must be closed by strategy to calculate excursion.</p>
@@ -48,7 +48,7 @@ export default function EntryExitAnalysis() {
   }
 
   return (
-    <div className="glass-panel p-6 relative overflow-hidden group">
+    <div className="border border-border bg-surface rounded-none p-6 relative overflow-hidden group">
       <div className="absolute top-0 right-0 p-4 opacity-5 group-hover:opacity-10 transition-opacity">
         <LineChart className="w-24 h-24 text-neutral-900 dark:text-white" />
       </div>

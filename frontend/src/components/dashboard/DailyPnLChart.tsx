@@ -39,7 +39,7 @@ export default function DailyPnLChart() {
 
   if (isLoading) {
     return (
-      <div className="glass-panel p-6 h-[400px] animate-pulse flex flex-col">
+      <div className="border border-border bg-surface rounded-none p-6 h-[400px] animate-pulse flex flex-col">
         <div className="h-6 w-48 bg-black/10 dark:bg-white/10 rounded mb-8"></div>
         <div className="flex-1 bg-black/5 dark:bg-white/5 rounded-xl"></div>
       </div>
@@ -63,7 +63,7 @@ export default function DailyPnLChart() {
   };
 
   return (
-    <div className="glass-panel p-6 h-[400px] flex flex-col group relative overflow-hidden">
+    <div className="border border-border bg-surface rounded-none p-6 h-[400px] flex flex-col group relative overflow-hidden">
       {/* Decorative background glow */}
       <div className="absolute top-0 right-0 w-64 h-64 bg-blue-500/5 rounded-full blur-3xl -z-10 group-hover:bg-blue-500/10 transition-colors duration-500"></div>
 

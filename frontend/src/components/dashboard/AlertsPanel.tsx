@@ -87,7 +87,7 @@ export default function AlertsPanel() {
           </div>
           <button 
             type="submit" 
-            className="w-full liquid-glass-button bg-blue-500 text-white py-3 font-semibold mt-4 hover:bg-blue-600 transition-colors"
+            className="w-full border border-border bg-surface hover:bg-surface-secondary text-neutral-600 dark:text-neutral-300 rounded-none bg-blue-500 text-white py-3 font-semibold mt-4 hover:bg-blue-600 transition-colors"
           >
             Add Alert
           </button>

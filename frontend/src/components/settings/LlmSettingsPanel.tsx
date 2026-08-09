@@ -40,11 +40,11 @@ export default function LlmSettingsPanel() {
   };
 
   if (isLoading) {
-    return <div className="liquid-glass-card p-6 h-40 glass-skeleton rounded-2xl" />;
+    return <div className="border border-border bg-surface rounded-none p-6 h-40 bg-surface-secondary animate-pulse rounded-2xl" />;
   }
 
   return (
-    <div className="liquid-glass-card p-6 relative overflow-hidden group">
+    <div className="border border-border bg-surface rounded-none p-6 relative overflow-hidden group">
       <h3 className="text-lg font-semibold mb-6 flex items-center gap-2 text-purple-400">
         <Sparkles className="w-5 h-5" />
         AI Reports (Gemini API)

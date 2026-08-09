@@ -72,7 +72,7 @@ export default function PortfolioSummary({ currency }: { currency: Currency }) {
 
   if (isError) {
     return (
-      <div className="liquid-glass-card p-6 border-red-500/20 bg-red-500/5 flex flex-col items-center justify-center text-center">
+      <div className="p-6 border border-red-500/20 bg-red-500/5 flex flex-col items-center justify-center text-center rounded-none">
         <Activity className="w-8 h-8 text-red-500 mb-2" />
         <h3 className="text-red-500 font-medium">Connection Error</h3>
         <p className="text-sm text-red-400/80">Cannot connect to the Trading Bot API.</p>
@@ -112,8 +112,8 @@ export default function PortfolioSummary({ currency }: { currency: Currency }) {
       label: "Total Profit",
       value: formatMoney(profitVal),
       icon: isProfit ? TrendingUp : TrendingDown,
-      color: isProfit ? "text-green-600 dark:text-green-400 dark:[text-shadow:0_0_8px_rgba(74,222,128,0.6)]" : "text-red-600 dark:text-red-400 dark:[text-shadow:0_0_8px_rgba(248,113,113,0.6)]",
-      bg: isProfit ? "bg-green-500/10" : "bg-red-500/10",
+      color: isProfit ? "text-[var(--chart-green)]" : "text-[var(--chart-red)]",
+      bg: isProfit ? "bg-[var(--chart-green)]/10" : "bg-[var(--chart-red)]/10",
       isProfitVal: true
     },
 
@@ -134,22 +134,18 @@ export default function PortfolioSummary({ currency }: { currency: Currency }) {
           initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ delay: i * 0.1 }}
-          className={`liquid-glass-card p-5 flex flex-col relative overflow-hidden group ${
-            m.isProfitVal && isProfit ? 'shadow-[0_0_24px_rgba(34,197,94,0.15)]' : ''
-          } ${m.isProfitVal && !isProfit ? 'shadow-[0_0_24px_rgba(239,68,68,0.15)]' : ''}`}
+          className="p-5 flex flex-col relative overflow-hidden group border border-border bg-surface rounded-none"
         >
-          {/* Specular highlight on hover */}
-          <div className="absolute inset-0 bg-gradient-to-tr from-white/0 via-white/5 to-white/0 opacity-0 group-hover:opacity-100 transition-opacity duration-500" />
           
           <div className="flex justify-between items-start mb-4 relative">
             <p className="text-sm font-medium text-neutral-500 dark:text-neutral-400">{m.label}</p>
-            <div className={`p-2 rounded-xl ${m.bg}`}>
+            <div className={`p-2 ${m.bg}`}>
               <m.icon className={`w-4 h-4 ${m.color}`} />
             </div>
           </div>
 
           {isLoading ? (
-            <div className="h-8 w-24 rounded-lg glass-skeleton mt-auto relative" />
+            <div className="h-8 w-24 bg-surface-secondary animate-pulse mt-auto relative" />
           ) : (
             <h2 className="text-2xl font-bold tracking-tight relative mt-auto text-black dark:text-white">
               {m.value}
@@ -170,13 +166,13 @@ export default function PortfolioSummary({ currency }: { currency: Currency }) {
 
 function PnLPill({ label, value, currency, isLoading }: { label: string, value: number, currency: string, isLoading: boolean }) {
   if (isLoading) {
-    return <div className="liquid-glass-card h-12 glass-skeleton rounded-xl border border-black/5 dark:border-white/5" />;
+    return <div className="h-12 bg-surface-secondary animate-pulse border border-border bg-surface rounded-none" />;
   }
   const isProfit = value >= 0;
   return (
-    <div className="liquid-glass-card p-4 rounded-xl border border-black/5 dark:border-white/5 flex items-center justify-between">
+    <div className="p-4 border border-border bg-surface rounded-none flex items-center justify-between">
       <span className="text-sm font-medium text-neutral-500 dark:text-neutral-400">{label}</span>
-      <span className={`text-base font-bold font-mono ${isProfit ? 'text-green-600 dark:text-green-400 dark:[text-shadow:0_0_8px_rgba(74,222,128,0.6)]' : 'text-red-600 dark:text-red-400 dark:[text-shadow:0_0_8px_rgba(248,113,113,0.6)]'}`}>
+      <span className={`text-base font-bold font-mono ${isProfit ? 'text-[var(--chart-green)]' : 'text-[var(--chart-red)]'}`}>
         {isProfit ? '+' : ''}{currency} {Math.abs(value).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
       </span>
     </div>

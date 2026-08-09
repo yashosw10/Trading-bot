@@ -30,7 +30,7 @@ export default function PerSymbolBreakdown() {
 
   if (isLoading) {
     return (
-      <div className="liquid-glass-card p-6 min-h-[350px] animate-pulse">
+      <div className="border border-border bg-surface rounded-none p-6 min-h-[350px] animate-pulse">
         <div className="h-64 bg-black/5 dark:bg-white/5 rounded-xl"></div>
       </div>
     );
@@ -38,7 +38,7 @@ export default function PerSymbolBreakdown() {
 
   if (chartData.length === 0) {
     return (
-      <div className="liquid-glass-card p-6 min-h-[350px] flex flex-col items-center justify-center text-neutral-500">
+      <div className="border border-border bg-surface rounded-none p-6 min-h-[350px] flex flex-col items-center justify-center text-neutral-500">
         <PieChartIcon className="w-8 h-8 opacity-20 mb-3" />
         <p>No trades available for breakdown.</p>
       </div>
@@ -46,7 +46,7 @@ export default function PerSymbolBreakdown() {
   }
 
   return (
-    <div className="liquid-glass-card p-6 relative overflow-hidden group">
+    <div className="border border-border bg-surface rounded-none p-6 relative overflow-hidden group">
       <div className="absolute top-0 right-0 p-4 opacity-5 group-hover:opacity-10 transition-opacity">
         <PieChartIcon className="w-24 h-24 text-neutral-900 dark:text-white" />
       </div>
