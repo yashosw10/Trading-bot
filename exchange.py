@@ -72,16 +72,9 @@ class CoinDCXClient:
         headers = self._generate_headers(body)
         
         async with httpx.AsyncClient() as client:
-            try:
-                resp = await client.post(f"{self.base_url}/exchange/v1/users/balances", json=body, headers=headers)
-                if resp.status_code == 200:
-                    return resp.json()
-                else:
-                    logger.error(f"Failed to fetch balances: {resp.text}")
-                    return []
-            except Exception as e:
-                logger.error(f"Error fetching balances: {e}")
-                return []
+            resp = await client.post(f"{self.base_url}/exchange/v1/users/balances", json=body, headers=headers)
+            resp.raise_for_status()
+            return resp.json()
 
     async def place_order(self, symbol: str, side: str, amount: float, price: float, order_type: str = "market"):
         if not self.api_key or not self.api_secret:
@@ -131,13 +124,6 @@ class CoinDCXClient:
         headers = self._generate_headers(body)
         
         async with httpx.AsyncClient() as client:
-            try:
-                resp = await client.post(f"{self.base_url}/exchange/v1/orders/create", json=body, headers=headers)
-                if resp.status_code == 200:
-                    return resp.json()
-                else:
-                    logger.error(f"Failed to place order: {resp.text}")
-                    return None
-            except Exception as e:
-                logger.error(f"Error placing order: {e}")
-                return None
+            resp = await client.post(f"{self.base_url}/exchange/v1/orders/create", json=body, headers=headers)
+            resp.raise_for_status()
+            return resp.json()

@@ -248,7 +248,7 @@ class StrategyEngine:
     async def _persist_state(self, symbol: str):
         state = self.states[symbol]
         import json
-        await database.upsert_strategy_state(symbol, json.dumps(state.to_dict()))
+        await database.upsert_strategy_state(symbol, json.dumps(state.to_dict()), self.user_id)
 
     def _active_positions(self) -> int:
         return sum(1 for s in self.states.values() if s.position_amount > 0.000001)
@@ -511,7 +511,7 @@ class StrategyEngine:
         config = await database.get_bot_config(self.user_id)
         active_mode = config.get("mode", "paper")
         
-        positions = await database.get_all_positions(active_mode)
+        positions = await database.get_all_positions(self.user_id, mode=active_mode)
         for pos in positions:
             sym = pos['symbol']
             amount = pos['amount']
@@ -566,6 +566,8 @@ class StrategyEngine:
                             await database.set_balance(cur, b_amt, mode="live")
                             if cur == self.fiat_currency:
                                 self.starting_balance = b_amt
+            except httpx.HTTPError as e:
+                logger.exception(f"Failed to fetch live starting balance due to network or API error: {e}")
             except Exception as e:
                 logger.error(f"Failed to fetch live starting balance: {e}")
 

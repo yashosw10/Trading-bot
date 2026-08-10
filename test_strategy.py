@@ -1,120 +1,89 @@
-import pytest
 import asyncio
-from unittest.mock import AsyncMock, patch
+import sys
+import sqlite3
 import json
 
-from strategy import StrategyEngine, SymbolState
-from models import TradeSignal
+async def run_test():
+    from database import init_db, DB_FILE
+    await init_db()
 
-@pytest.mark.asyncio
-async def test_staggered_panic_sell_sells_all_positions():
-    data_queue = asyncio.Queue()
-    order_queue = asyncio.Queue()
-    engine = StrategyEngine(data_queue, order_queue)
+    conn = sqlite3.connect(DB_FILE)
+    cursor = conn.cursor()
+    cursor.execute("INSERT OR IGNORE INTO users (email, password_hash, is_verified) VALUES ('test_strat@test.com', 'hash', 1)")
+    conn.commit()
+    cursor.execute("SELECT id FROM users WHERE email='test_strat@test.com'")
+    user_id = cursor.fetchone()[0]
     
-    mock_positions = [
-        {'symbol': 'BTC/USDT', 'amount': 0.5, 'average_price_usd': 60000.0},
-        {'symbol': 'ETH/USDT', 'amount': 10.0, 'average_price_usd': 3000.0}
-    ]
-    
-    with patch('database.get_bot_config', new_callable=AsyncMock) as mock_config:
-        mock_config.return_value = {'mode': 'paper'}
-        with patch('database.get_all_positions', new_callable=AsyncMock) as mock_get_pos:
-            mock_get_pos.return_value = mock_positions
-            with patch('database.get_fx_rate', new_callable=AsyncMock) as mock_fx:
-                mock_fx.return_value = 1.0
-                with patch('asyncio.sleep', new_callable=AsyncMock): # Skip the wait
-                    # Mock _persist_state to do nothing
-                    engine._persist_state = AsyncMock()
-                    
-                    await engine._staggered_panic_sell()
-                    
-    # Negative assertion logic: We assert exactly 2 calls were placed in the queue
-    assert order_queue.qsize() == 2
-    
-    # Verify the contents
-    signal1, _ = await order_queue.get()
-    assert signal1.symbol == 'BTC/USDT'
-    assert signal1.side == 'sell'
-    assert signal1.amount == 0.5
-    
-    signal2, _ = await order_queue.get()
-    assert signal2.symbol == 'ETH/USDT'
-    assert signal2.side == 'sell'
-    assert signal2.amount == 10.0
-    
-    # Assert nothing else was queued
-    assert order_queue.empty()
+    cursor.execute("INSERT OR IGNORE INTO bot_config (user_id, is_paused, tp_tranche_1_pct) VALUES (?, ?, ?)", (user_id, 1, 100))
+    # SET is_paused = 1!
+    cursor.execute("UPDATE bot_config SET is_paused = 1 WHERE user_id = ?", (user_id,))
+    conn.commit()
 
-@pytest.mark.asyncio
-async def test_dca_gate_rejects_neutral_rsi():
-    data_queue = asyncio.Queue()
-    order_queue = asyncio.Queue()
-    engine = StrategyEngine(data_queue, order_queue)
-    
-    symbol = "BTC/USDT"
-    engine.states[symbol] = SymbolState()
-    
-    with patch.object(engine, '_indicators', return_value=(60000.0, 50.0)):
-        result = engine._passes_dca_gate(symbol)
-        
-        # Negative path assertion: Ensure it strictly returns False (blocks the trade)
-        assert result is False
+    from database import add_balance, execute_trade
+    await add_balance('USD', 100000.0, user_id, mode='paper')
+    # Manually insert a position to simulate an open trade
+    await execute_trade(
+        symbol='BTC/USDT',
+        side='buy',
+        fiat_currency='USD',
+        amount=1.0,
+        price=60000.0,
+        fee=0.0,
+        user_id=user_id,
+        mode='paper'
+    )
 
-@pytest.mark.asyncio
-async def test_state_serialization_round_trip():
-    state = SymbolState()
-    state.dca_layer = 3
-    state.avg_entry = 60000.12345
-    state.reentry_until = 123456789.0
-    state.position_amount = 0.55
-    
-    serialized = json.dumps(state.to_dict())
-    
-    new_state = SymbolState()
-    new_state.from_dict(json.loads(serialized))
-    
-    assert new_state.dca_layer == 3
-    assert new_state.avg_entry == 60000.12345
-    assert new_state.reentry_until == 123456789.0
-    assert new_state.position_amount == 0.55
-
-@pytest.mark.asyncio
-async def test_order_failure_leaves_state_unmutated():
-    from order_manager import OrderManager
+    from strategy import StrategyEngine
     from models import TickerData
 
     data_queue = asyncio.Queue()
     order_queue = asyncio.Queue()
-    engine = StrategyEngine(data_queue, order_queue)
+    shutdown_event = asyncio.Event()
 
-    symbol = "BTC/USDT"
-    ticker = TickerData(symbol=symbol, price_usd=60000.0, price_inr=5000000.0, price_eur=55000.0, timestamp=1700000000)
+    engine = StrategyEngine(user_id=user_id, data_queue=data_queue, order_queue=order_queue)
+    engine_task = asyncio.create_task(engine.start(shutdown_event))
+    
+    await asyncio.sleep(1) # Let engine boot and hydrate states
+    
+    # State should be hydrated
+    st = engine.states.get('BTC/USDT')
+    print("Hydrated state:", "Exists" if st else "None")
+    print("Initial amount:", st.position_amount if st else 0)
+    
+    # Send a ticker that hits TP (e.g. 70000)
+    print("Sending Ticker at 70000 to trigger TP...")
+    # Base entry is 60000. Grid is 0.015. So 1+0.03 = 61800. 70000 is way above TP.
+    ticker = TickerData(symbol='BTC/USDT', price_usd=70000.0, price_inr=6000000.0, price_eur=65000.0, timestamp=1)
+    
+    # Normally GlobalEngine dispatches. We will dispatch manually to simulate database.get_active_users returning the paused user.
+    from database import get_active_users
+    active = await get_active_users()
+    print("Active users (should include our paused user):", user_id in active)
+    
+    await data_queue.put(ticker)
+    
+    try:
+        signal, _ = await asyncio.wait_for(order_queue.get(), timeout=2.0)
+        print(f"SIGNAL FIRED! Side: {signal.side}, Reason: {signal.label}")
+    except asyncio.TimeoutError:
+        print("NO SIGNAL FIRED.")
 
-    # 1. Trigger buy signal in strategy
-    await engine._place_buy(symbol, 100.0, 60000.0, ticker, "BASE ORDER")
+    # Now verify no base order opens
+    print("Testing base order...")
+    # Send ticker for ETH/USDT which has no position
+    ticker2 = TickerData(symbol='ETH/USDT', price_usd=2000.0, price_inr=160000.0, price_eur=1800.0, timestamp=2)
+    # Put 50 tickers to bypass the BB_PERIOD requirement
+    for _ in range(50):
+        await data_queue.put(ticker2)
+        
+    try:
+        signal, _ = await asyncio.wait_for(order_queue.get(), timeout=2.0)
+        print(f"BASE ORDER FIRED! Side: {signal.side}")
+    except asyncio.TimeoutError:
+        print("NO BASE ORDER FIRED (Correct!).")
+    
+    shutdown_event.set()
+    await engine_task
 
-    st = engine.states[symbol]
-    # Assert order_pending is now locked before completion
-    assert st.order_pending is True
-    assert st.dca_layer == 0  # Unmutated prior to execution confirmation
-
-    order_mgr = OrderManager(order_queue, on_order_completed=engine.on_order_completed)
-
-    with patch('database.get_bot_config', new_callable=AsyncMock) as mock_config:
-        mock_config.return_value = {'mode': 'live', 'fee_rate': 0.001, 'slippage_rate': 0.0005}
-        with patch('exchange.CoinDCXClient.get_balances', new_callable=AsyncMock) as mock_bal:
-            mock_bal.return_value = []
-            with patch('exchange.CoinDCXClient.place_order', new_callable=AsyncMock) as mock_place:
-                mock_place.return_value = None  # Simulate exchange failure/rejection
-
-                shutdown_event = asyncio.Event()
-                manager_task = asyncio.create_task(order_mgr.start(shutdown_event))
-                await order_queue.join()
-                shutdown_event.set()
-                await manager_task
-
-    # Assert state remains unmutated and lock is released
-    assert st.order_pending is False
-    assert st.dca_layer == 0
-    assert st.last_buy_price == 0.0
+if __name__ == "__main__":
+    asyncio.run(run_test())

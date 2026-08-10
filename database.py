@@ -230,11 +230,11 @@ async def get_user_by_email(email: str) -> dict:
             return dict(row) if row else None
 
 async def get_active_users() -> list[int]:
-    """Returns all user_ids that have is_paused = 0"""
+    """Returns all user_ids that have a bot configuration"""
     async with get_db_conn() as db:
-        async with db.execute("SELECT user_id FROM bot_config WHERE is_paused = 0") as cursor:
+        async with db.execute("SELECT user_id FROM bot_config") as cursor:
             rows = await cursor.fetchall()
-            return [r[0] for r in rows]
+            return [row[0] for row in rows]
 
 # --- Core Trading Functions ---
 async def insert_backtest_result(result: dict, user_id: int) -> bool:
@@ -360,7 +360,7 @@ async def execute_trade(symbol: str, side: str, fiat_currency: str, amount: floa
                     logger.warning(f"Insufficient {symbol} amount for {side}: requested {amount}, held {pos_amount} user {user_id}")
                     await db.rollback()
                     return False
-                elif pos_amount > 0 and (amount - pos_amount) <= 1e-6:
+                elif pos_amount > 0 and abs(amount - pos_amount) <= 1e-6:
                     amount = pos_amount
 
             if mode == 'paper':

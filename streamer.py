@@ -20,16 +20,12 @@ class Streamer:
         self.market_map = {}
 
     async def fetch_coindcx_async(self, client: httpx.AsyncClient):
-        try:
-            import time
-            start = time.time()
-            resp = await client.get(self.rest_url)
-            self.latency_ms = int((time.time() - start) * 1000)
-            return resp.status_code, resp.json()
-        except Exception as e:
-            logger.error(f"Error connecting to CoinDCX: {e}")
-            self.latency_ms = 0
-            return 0, []
+        import time
+        start = time.time()
+        resp = await client.get(self.rest_url)
+        resp.raise_for_status()
+        self.latency_ms = int((time.time() - start) * 1000)
+        return resp.status_code, resp.json()
 
     async def start(self, shutdown_event: asyncio.Event):
         logger.info("Starting CoinDCX Polling Streamer with Rate-Limit Backoff...")
@@ -50,17 +46,19 @@ class Streamer:
                         if not self.market_map:
                             try:
                                 mr_resp = await client.get("https://api.coindcx.com/exchange/v1/markets_details")
-                                if mr_resp.status_code == 200:
-                                    mr_data = mr_resp.json()
-                                    for m in mr_data:
-                                        target = m.get('target_currency_short_name', '')
-                                        base = m.get('base_currency_short_name', '')
-                                        self.market_map[m.get("coindcx_name")] = {
-                                            "symbol": f"{target}/{base}",
-                                            "pair": m.get("pair")
-                                        }
+                                mr_resp.raise_for_status()
+                                mr_data = mr_resp.json()
+                                for m in mr_data:
+                                    target = m.get('target_currency_short_name', '')
+                                    base = m.get('base_currency_short_name', '')
+                                    self.market_map[m.get("coindcx_name")] = {
+                                        "symbol": f"{target}/{base}",
+                                        "pair": m.get("pair")
+                                    }
+                            except (httpx.RequestError, httpx.HTTPStatusError, asyncio.TimeoutError) as e:
+                                logger.exception(f"Network error fetching market details in streamer: {e}")
                             except Exception as e:
-                                logger.error(f"Error fetching market details in streamer: {e}")
+                                logger.exception(f"Unexpected error fetching market details in streamer: {e}")
                                 
                         target_raw_markets = {name for name, info in self.market_map.items() if info["symbol"] in symbols}
                         if not target_raw_markets:
@@ -113,9 +111,12 @@ class Streamer:
                     else:
                         backoff_time = min(backoff_time * 2, 60.0)
                         logger.warning(f"CoinDCX API returned status {status}. Backing off for {backoff_time}s...")
-                except Exception as fetch_e:
+                except (httpx.RequestError, httpx.HTTPStatusError, asyncio.TimeoutError) as fetch_e:
                     backoff_time = min(backoff_time * 2, 60.0)
-                    logger.error(f"CoinDCX API fetch error: {fetch_e}. Backing off for {backoff_time}s...")
+                    logger.warning(f"CoinDCX API network/HTTP error: {fetch_e}. Backing off for {backoff_time}s...")
+                except Exception as ex_e:
+                    backoff_time = min(backoff_time * 2, 60.0)
+                    logger.exception(f"CoinDCX API unexpected error: {ex_e}. Backing off for {backoff_time}s...")
                 
                 try:
                     await asyncio.wait_for(shutdown_event.wait(), timeout=backoff_time)
@@ -142,28 +143,32 @@ class Streamer:
                         try:
                             # Fetch real orderbook
                             r = await client.get(f"https://public.coindcx.com/market_data/orderbook?pair={orderbook_pair}")
-                            if r.status_code == 200:
-                                data = r.json()
-                                
-                                # Convert {"price": "qty"} dict to list of [price, qty] floats
-                                bids = [[float(k), float(v)] for k, v in data.get('bids', {}).items()]
-                                asks = [[float(k), float(v)] for k, v in data.get('asks', {}).items()]
-                                
-                                # Sort bids descending, asks ascending and take top 20
-                                bids = sorted(bids, key=lambda x: x[0], reverse=True)[:20]
-                                asks = sorted(asks, key=lambda x: x[0])[:20]
-                                
-                                payload = {
-                                    "type": "orderbook",
-                                    "symbol": formatted_symbol,
-                                    "bids": bids,
-                                    "asks": asks
-                                }
-                                asyncio.create_task(self.broadcast_cb(json.dumps(payload)))
-                            elif r.status_code == 429:
+                            if r.status_code == 429:
                                 await asyncio.sleep(10) # backoff orderbook
+                                continue
+                            r.raise_for_status()
+                            
+                            data = r.json()
+                            
+                            # Convert {"price": "qty"} dict to list of [price, qty] floats
+                            bids = [[float(k), float(v)] for k, v in data.get('bids', {}).items()]
+                            asks = [[float(k), float(v)] for k, v in data.get('asks', {}).items()]
+                            
+                            # Sort bids descending, asks ascending and take top 20
+                            bids = sorted(bids, key=lambda x: x[0], reverse=True)[:20]
+                            asks = sorted(asks, key=lambda x: x[0])[:20]
+                            
+                            payload = {
+                                "type": "orderbook",
+                                "symbol": formatted_symbol,
+                                "bids": bids,
+                                "asks": asks
+                            }
+                            asyncio.create_task(self.broadcast_cb(json.dumps(payload)))
+                        except (httpx.RequestError, httpx.HTTPStatusError, asyncio.TimeoutError) as e:
+                            logger.exception(f"Network error fetching real orderbook for {formatted_symbol}: {e}")
                         except Exception as e:
-                            logger.error(f"Error fetching real orderbook for {formatted_symbol}: {e}")
+                            logger.exception(f"Unexpected error fetching real orderbook for {formatted_symbol}: {e}")
                 
                 try:
                     await asyncio.wait_for(shutdown_event.wait(), timeout=3.0)

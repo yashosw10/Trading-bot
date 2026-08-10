@@ -9,7 +9,7 @@ limiter = Limiter(key_func=get_remote_address)
 from dotenv import load_dotenv
 load_dotenv()
 from datetime import datetime, timezone
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Request, BackgroundTasks
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Request, BackgroundTasks, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from contextlib import asynccontextmanager
 from loguru import logger
@@ -392,7 +392,11 @@ async def get_balances(user_id: int = Depends(auth.get_current_user)):
     if config.get("mode") == "live":
         from exchange import CoinDCXClient
         client = CoinDCXClient()
-        live_balances = await client.get_balances()
+        import httpx
+        try:
+            live_balances = await client.get_balances()
+        except (httpx.RequestError, httpx.HTTPStatusError):
+            raise HTTPException(status_code=502, detail="Exchange API unavailable or rejected request")
         usd = 0.0
         if isinstance(live_balances, list):
             for b in live_balances:
@@ -559,10 +563,15 @@ async def api_get_config(request: Request, user_id: int = Depends(auth.get_curre
     config = await database.get_bot_config(user_id)
     ge = getattr(request.app.state, "global_engine", None)
     strategy = ge.user_engines.get(user_id) if ge else None
-    if not strategy: return {'status': 'error', 'message': 'Engine not started'}
-    config["bot_halted"] = getattr(strategy, 'bot_halted', False)
-    config["is_panic_selling"] = getattr(strategy, 'is_panic_selling', False)
-    config["starting_balance"] = getattr(strategy, 'starting_balance', 10000)
+    
+    if not strategy:
+        config["bot_halted"] = True
+        config["is_panic_selling"] = False
+        config["starting_balance"] = 0
+    else:
+        config["bot_halted"] = getattr(strategy, 'bot_halted', False)
+        config["is_panic_selling"] = getattr(strategy, 'is_panic_selling', False)
+        config["starting_balance"] = getattr(strategy, 'starting_balance', 10000)
     
     # Mask telegram token
     if config.get("telegram_bot_token"):
@@ -600,12 +609,12 @@ async def api_put_config(config: dict, request: Request, user_id: int = Depends(
         if new_mode != old_mode:
             ge = getattr(request.app.state, "global_engine", None)
             strategy = ge.user_engines.get(user_id) if ge else None
-            if not strategy: return {'status': 'error', 'message': 'Engine not started'}
-            # Wipe memory of open positions for the old mode
-            strategy.states.clear()
-            # Refresh starting balance against the new mode
-            strategy.starting_balance = await database.get_balance(strategy.fiat_currency, user_id, mode=new_mode)
-            logger.info(f"Mode switched from {old_mode} to {new_mode}. Cleared strategy state memory.")
+            if strategy:
+                # Wipe memory of open positions for the old mode
+                strategy.states.clear()
+                # Refresh starting balance against the new mode
+                strategy.starting_balance = await database.get_balance(strategy.fiat_currency, user_id, mode=new_mode)
+                logger.info(f"Mode switched from {old_mode} to {new_mode}. Cleared strategy state memory.")
             
         return {"status": "success"}
     return {"status": "error", "message": "Failed to update config"}
@@ -655,16 +664,17 @@ async def kill_bot(request: Request, user_id: int = Depends(auth.get_current_use
     """
     Sets bot state to KILLED, closes all positions + stops bot.
     """
-    ge = getattr(request.app.state, "global_engine", None)
-    strategy = ge.user_engines.get(user_id) if ge else None
-    if not strategy: return {'status': 'error', 'message': 'Engine not started'}
-    strategy.bot_halted = True
-    asyncio.create_task(strategy._staggered_panic_sell())
-    
     # Pause the bot so it doesn't immediately buy back in
     config = await database.get_bot_config(user_id)
     config['is_paused'] = True
     await database.update_bot_config(config, user_id)
+    
+    ge = getattr(request.app.state, "global_engine", None)
+    strategy = ge.user_engines.get(user_id) if ge else None
+    
+    if strategy:
+        strategy.bot_halted = True
+        asyncio.create_task(strategy._staggered_panic_sell())
     
     return {"status": "success", "message": "Kill switch activated. Closing all positions."}
 
@@ -734,14 +744,15 @@ async def pause_bot(user_id: int = Depends(auth.get_current_user)):
 
 @app.post("/api/bot/resume")
 async def resume_bot(request: Request, user_id: int = Depends(auth.get_current_user)):
-    ge = getattr(request.app.state, "global_engine", None)
-    strategy = ge.user_engines.get(user_id) if ge else None
-    if not strategy: return {'status': 'error', 'message': 'Engine not started'}
-    strategy.bot_halted = False
-    
     config = await database.get_bot_config(user_id)
     config['is_paused'] = False
     await database.update_bot_config(config, user_id)
+
+    ge = getattr(request.app.state, "global_engine", None)
+    strategy = ge.user_engines.get(user_id) if ge else None
+    if strategy:
+        strategy.bot_halted = False
+    
     return {"status": "success", "message": "Bot resumed. Will resume strategy execution."}
 
 @app.post("/api/bot/test-telegram")
@@ -816,13 +827,19 @@ async def manual_order(order: OrderRequest, request: Request, user_id: int = Dep
     if mode == "live":
         from exchange import CoinDCXClient
         client = CoinDCXClient()
-        resp = await client.place_order(
-            symbol=order.symbol,
-            side=order.side.lower(),
-            amount=order.amount,
-            price=price_usd,
-            order_type=order.type
-        )
+        import httpx
+        import asyncio
+        try:
+            resp = await asyncio.wait_for(client.place_order(
+                symbol=order.symbol,
+                side=order.side.lower(),
+                amount=order.amount,
+                price=price_usd,
+                order_type=order.type
+            ), timeout=30.0)
+        except (httpx.RequestError, httpx.HTTPStatusError, asyncio.TimeoutError) as e:
+            raise HTTPException(status_code=502, detail=f"Manual order failed: {str(e)}")
+            
         if not resp:
             raise HTTPException(status_code=500, detail="Exchange order failed to place")
         

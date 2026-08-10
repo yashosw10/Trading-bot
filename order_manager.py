@@ -3,6 +3,7 @@ from loguru import logger
 from models import TradeSignal, TickerData
 import database
 import json
+import httpx
 from datetime import datetime, timezone
 
 class OrderManager:
@@ -23,7 +24,7 @@ class OrderManager:
             except asyncio.CancelledError:
                 break
             except Exception as e:
-                logger.error(f"Order Manager queue error: {e}")
+                logger.exception(f"Order Manager queue error: {e}")
                 continue
 
             success = False
@@ -71,8 +72,8 @@ class OrderManager:
                                 if currency in ["USDT", "INR", "EUR"]:
                                     cur = "USD" if currency == "USDT" else currency
                                     await database.set_balance(cur, b_amt, mode="live")
-                    except Exception as sync_err:
-                        logger.warning(f"Pre-trade balance sync failed: {sync_err}")
+                    except (asyncio.TimeoutError, httpx.RequestError, httpx.HTTPStatusError) as sync_err:
+                        logger.exception(f"Pre-trade balance sync failed: {sync_err}")
 
                     # Execute market order using USD execution price mapping with a 30s timeout guard
                     try:
@@ -86,10 +87,60 @@ class OrderManager:
                             timeout=30.0
                         )
                     except asyncio.TimeoutError:
-                        logger.error(f"Live order placement timed out after 30s on CoinDCX for {signal.symbol} (phantom fill possible — position reconciliation loop will monitor exchange balance).")
+                        logger.error(f"Live order placement timed out after 30s on CoinDCX for {signal.symbol}.")
+                        
+                        # Active check: Verify balance to see if order phantom-filled
+                        order_filled = False
+                        try:
+                            new_balances = await asyncio.wait_for(client.get_balances(), timeout=10.0)
+                            if isinstance(new_balances, list) and isinstance(live_balances, list):
+                                base_cur = signal.symbol.split('/')[0]
+                                old_bal = next((float(b.get("balance", 0.0)) for b in live_balances if b.get("currency") == base_cur), 0.0)
+                                new_bal = next((float(b.get("balance", 0.0)) for b in new_balances if b.get("currency") == base_cur), 0.0)
+                                
+                                if signal.side == 'buy' and new_bal >= old_bal + (signal.amount * 0.95):
+                                    order_filled = True
+                                elif signal.side == 'sell' and new_bal <= old_bal - (signal.amount * 0.95):
+                                    order_filled = True
+                        except Exception as check_err:
+                            logger.exception(f"Failed to check order status via balance delta: {check_err}")
+
+                        # PAUSE FIRST
+                        await database.update_bot_config({'is_paused': True}, self.user_id)
+                        
+                        # THEN ALERT
+                        try:
+                            from utils import send_telegram_alert
+                            if order_filled:
+                                msg = f"⚠️ WARNING: Live order timed out but APPEARS TO HAVE FILLED on exchange for {signal.symbol}. Bot paused to prevent desync. Manual check required."
+                            else:
+                                msg = f"CRITICAL: Live order timed out for {signal.symbol}. Order status unknown — please verify manually on the exchange. Bot paused to prevent desync."
+                            asyncio.create_task(send_telegram_alert(msg))
+                        except Exception as alert_err:
+                            logger.error(f"Failed to send Telegram alert: {alert_err}")
+
+                        resp = None
+                    except httpx.RequestError as req_err:
+                        logger.error(f"Live order placement network error on CoinDCX for {signal.symbol}: {req_err}")
+                        await database.update_bot_config({'is_paused': True}, self.user_id)
+                        try:
+                            from utils import send_telegram_alert
+                            asyncio.create_task(send_telegram_alert(f"CRITICAL: Live order network error for {signal.symbol}. Bot paused. {req_err}"))
+                        except Exception as alert_err:
+                            logger.error(f"Failed to send Telegram alert: {alert_err}")
+                        resp = None
+                    except httpx.HTTPStatusError as status_err:
+                        status_code = status_err.response.status_code
+                        logger.error(f"Live order placement HTTP status error on CoinDCX for {signal.symbol}: HTTP {status_code}")
+                        await database.update_bot_config({'is_paused': True}, self.user_id)
+                        try:
+                            from utils import send_telegram_alert
+                            asyncio.create_task(send_telegram_alert(f"CRITICAL: Live order rejected by exchange for {signal.symbol} (HTTP {status_code}). Bot paused."))
+                        except Exception as alert_err:
+                            logger.error(f"Failed to send Telegram alert: {alert_err}")
                         resp = None
                     except Exception as ex_err:
-                        logger.error(f"Live order placement error on CoinDCX for {signal.symbol}: {ex_err}")
+                        logger.exception(f"Live order placement unexpected error on CoinDCX for {signal.symbol}: {ex_err}")
                         resp = None
 
                     if not resp:
@@ -108,7 +159,7 @@ class OrderManager:
 
                 # Recalculate PnL using finalized execution_price and fee
                 if success and signal.side == 'sell':
-                    pos = await database.get_position(signal.symbol, mode=mode)
+                    pos = await database.get_position(signal.symbol, self.user_id, mode=mode)
                     if pos:
                         avg_price = pos[f'average_price_{signal.fiat_currency.lower()}']
                         if avg_price > 0:
@@ -128,6 +179,7 @@ class OrderManager:
                         amount=signal.amount,
                         price=execution_price,
                         fee=fee,
+                        user_id=self.user_id,
                         pnl_fiat=pnl_fiat,
                         pnl_percent=pnl_percent,
                         mfe=signal.mfe,
@@ -136,7 +188,7 @@ class OrderManager:
                     )
                 
                 if success:
-                    balance = await database.get_balance(signal.fiat_currency, mode=mode)
+                    balance = await database.get_balance(signal.fiat_currency, self.user_id, mode=mode)
                     logger.success(f"Trade successful! Remaining {signal.fiat_currency} Balance: {balance:.2f}")
                     if self.broadcast_cb:
                         payload = {
@@ -172,8 +224,18 @@ class OrderManager:
                     logger.error("Trade failed (insufficient funds/asset or exchange error).")
 
             except Exception as e:
-                logger.error(f"Order Manager Error: {e}")
+                logger.exception(f"Order Manager Error: {e}")
                 success = False
+                # PAUSE FIRST
+                import sqlite3
+                if isinstance(e, (sqlite3.Error, ValueError, TypeError, KeyError)):
+                    await database.update_bot_config({'is_paused': True}, self.user_id)
+                    # THEN ALERT
+                    try:
+                        from utils import send_telegram_alert
+                        asyncio.create_task(send_telegram_alert(f"CRITICAL: Internal database/execution error for {signal.symbol}. Bot paused."))
+                    except Exception as alert_err:
+                        logger.error(f"Failed to send Telegram alert: {alert_err}")
             finally:
                 if self.on_order_completed:
                     try:
@@ -183,7 +245,7 @@ class OrderManager:
                         if asyncio.iscoroutine(res):
                             await res
                     except Exception as cb_err:
-                        logger.error(f"Error in on_order_completed callback: {cb_err}")
+                        logger.exception(f"Error in on_order_completed callback: {cb_err}")
 
                 self.order_queue.task_done()
 
