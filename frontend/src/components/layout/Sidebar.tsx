@@ -1,12 +1,33 @@
 "use client";
 
-import { Activity, LayoutDashboard, Settings, History, Wallet, TrendingUp, Bell, FileText, LogOut } from "lucide-react";
+import { useState } from "react";
+import { Activity, LayoutDashboard, Settings, History, Wallet, TrendingUp, Bell, FileText, LogOut, Loader2 } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
+import { useQueryClient } from "@tanstack/react-query";
+import { api } from "@/lib/api";
+import { wsManager } from "@/lib/ws";
 
 export default function Sidebar() {
   const pathname = usePathname();
   const router = useRouter();
+  const queryClient = useQueryClient();
+  const [loggingOut, setLoggingOut] = useState(false);
+
+  const handleLogout = async () => {
+    if (loggingOut) return;
+    setLoggingOut(true);
+    try {
+      await api.logout();
+    } catch (e) {
+      console.error("Logout error:", e);
+    } finally {
+      wsManager.disconnect();
+      queryClient.clear();
+      router.push('/login');
+      router.refresh();
+    }
+  };
 
   const navItems = [
     { name: "Dashboard", href: "/", icon: LayoutDashboard },
@@ -53,14 +74,12 @@ export default function Sidebar() {
 
       <div className="p-4 mt-auto space-y-4">
         <button 
-          onClick={() => {
-            document.cookie = "token=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT";
-            router.push('/login');
-          }}
-          className="w-full flex items-center gap-3 px-4 py-3 rounded-none transition-colors hover:bg-red-500/10 text-red-500 font-medium"
+          onClick={handleLogout}
+          disabled={loggingOut}
+          className="w-full flex items-center gap-3 px-4 py-3 rounded-none transition-colors hover:bg-red-500/10 text-red-500 font-medium disabled:opacity-50 cursor-pointer"
         >
-          <LogOut className="w-5 h-5" />
-          Log Out
+          {loggingOut ? <Loader2 className="w-5 h-5 animate-spin" /> : <LogOut className="w-5 h-5" />}
+          {loggingOut ? "Logging Out..." : "Log Out"}
         </button>
         <div className="p-4 border-t border-border text-sm">
           <p className="font-medium text-neutral-900 dark:text-white">System Status</p>

@@ -12,9 +12,9 @@ class CoinDCXClient:
     _market_details_last_fetch = 0.0
     CACHE_TTL_SECONDS = 3600  # 1 hour
 
-    def __init__(self):
-        self.api_key = os.getenv('COINDCX_API_KEY')
-        self.api_secret = os.getenv('COINDCX_API_SECRET')
+    def __init__(self, api_key: str = None, api_secret: str = None):
+        self.api_key = api_key
+        self.api_secret = api_secret
         self.base_url = "https://api.coindcx.com"
 
     async def _fetch_market_details(self, force=False):
@@ -65,7 +65,7 @@ class CoinDCXClient:
 
     async def get_balances(self):
         if not self.api_key or not self.api_secret:
-            logger.error("CoinDCX API keys missing in .env")
+            logger.error("CoinDCX API keys missing for user")
             return []
             
         body = {"timestamp": int(round(time.time() * 1000))}
@@ -78,7 +78,7 @@ class CoinDCXClient:
 
     async def place_order(self, symbol: str, side: str, amount: float, price: float, order_type: str = "market"):
         if not self.api_key or not self.api_secret:
-            logger.error("CoinDCX API keys missing in .env")
+            logger.error("CoinDCX API keys missing for user")
             return None
             
         await self._fetch_market_details()

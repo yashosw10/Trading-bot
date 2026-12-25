@@ -25,15 +25,11 @@ export default function PositionsPage() {
     setConnectionState("connected");
 
     const unsubscribe = wsManager.subscribe((data) => {
-      if (data.type === "ticker" || data.symbol) {
-        if (data.price_usd === undefined) {
-          console.warn('[WS] price_usd missing on prices payload', data);
-        } else {
-          setLivePrices(prev => ({
-            ...prev,
-            [data.symbol]: parseFloat(data.price_usd)
-          }));
-        }
+      if ((data.type === "ticker" || (!data.type && data.price_usd !== undefined)) && data.symbol) {
+        setLivePrices(prev => ({
+          ...prev,
+          [data.symbol]: parseFloat(data.price_usd)
+        }));
       }
     });
 

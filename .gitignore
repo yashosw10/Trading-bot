@@ -7,3 +7,4 @@ __pycache__/
 *.log
 venv/
 .env.locall o g s /
+fix_env.py

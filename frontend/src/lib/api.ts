@@ -4,7 +4,7 @@ import { PositionsResponse } from '../types/position';
 import { TradesResponse } from '../types/trade';
 import { AddFundsPayload, AddFundsResponse } from '../types/fund';
 
-export { WS_URL } from './endpoints';
+export { WS_URL, getWsUrl } from './endpoints';
 const fetcher = async <T>(url: string, options?: RequestInit): Promise<T> => {
   const res = await fetch(url, options);
   if (!res.ok) {
@@ -61,5 +61,6 @@ export const api = {
   getMacroRegimes: () => fetcher<any>(`${API_BASE_URL}/macro-regimes`),
   refreshMacroRegimes: () => fetcher<{status: string}>(`${API_BASE_URL}/macro-regimes/refresh`, { method: 'POST' }),
   getReportSummary: () => fetcher<any>(`${API_BASE_URL}/report/summary`),
-  getReportSuggestions: () => fetcher<any>(`${API_BASE_URL}/report/suggestions`)
+  getReportSuggestions: () => fetcher<any>(`${API_BASE_URL}/report/suggestions`),
+  logout: () => fetcher<{status: string; message: string}>(`${API_BASE_URL}/auth/logout`, { method: 'POST' })
 };

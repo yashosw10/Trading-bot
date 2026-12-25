@@ -1,7 +1,23 @@
 export const API_BASE_URL = '/api/proxy';
-export const WS_URL = typeof window !== 'undefined' 
-  ? `${window.location.protocol === 'https:' ? 'wss:' : 'ws:'}//${window.location.host}/ws`
-  : (process.env.NEXT_PUBLIC_WS_URL || 'ws://127.0.0.1:8000/ws');
+
+export const getWsUrl = (): string => {
+  if (process.env.NEXT_PUBLIC_WS_URL) {
+    return process.env.NEXT_PUBLIC_WS_URL;
+  }
+  if (typeof window !== 'undefined') {
+    // In local development on Next.js dev server (port 3000), connect directly to FastAPI on port 8000
+    if (window.location.port === '3000') {
+      const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      return `${proto}//${window.location.hostname}:8000/ws`;
+    }
+    // Behind reverse proxy (e.g. Nginx on port 80/443), connect through /ws on current host
+    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    return `${proto}//${window.location.host}/ws`;
+  }
+  return 'ws://127.0.0.1:8000/ws';
+};
+
+export const WS_URL = getWsUrl();
 
 export const ENDPOINTS = {
   BALANCES: `${API_BASE_URL}/balances`,

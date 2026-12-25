@@ -31,12 +31,17 @@ export default function TradingPairsPanel() {
 
   const handleAdd = (e: React.FormEvent) => {
     e.preventDefault();
-    const symbol = newSymbol.trim().toUpperCase();
-    if (symbol && !symbols.includes(symbol)) {
-      const updated = [...symbols, symbol];
-      setSymbols(updated);
-      setNewSymbol("");
-      mutation.mutate({ symbols: updated });
+    let symbol = newSymbol.trim().toUpperCase();
+    if (symbol) {
+      if (!symbol.includes('/')) {
+        symbol = `${symbol}/USDT`;
+      }
+      if (!symbols.includes(symbol)) {
+        const updated = [...symbols, symbol];
+        setSymbols(updated);
+        setNewSymbol("");
+        mutation.mutate({ symbols: updated });
+      }
     }
   };
 

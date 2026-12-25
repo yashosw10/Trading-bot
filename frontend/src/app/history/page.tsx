@@ -8,6 +8,7 @@ import { api } from "@/lib/api";
 import { QUERY_KEYS } from "@/lib/queryKeys";
 import { motion } from "framer-motion";
 import EntryExitAnalysis from "@/components/dashboard/EntryExitAnalysis";
+import { toast } from "react-hot-toast";
 
 export default function HistoryPage() {
   const { data: trades, isLoading, isError } = useQuery({
@@ -56,22 +57,49 @@ export default function HistoryPage() {
   };
 
   const downloadCSV = () => {
-    if (!trades || trades.length === 0) return;
+    if (!trades || trades.length === 0) {
+      toast.error("No trades available to export");
+      return;
+    }
     
-    const headers = ["Timestamp", "Symbol", "Side", "Amount", "Price", "Fee", "PnL (Fiat)", "PnL (%)"];
-    const rows = filteredAndSortedTrades.map(t => [
-      new Date(t.timestamp).toISOString(),
+    // If the user has applied a search query, export filtered trades; otherwise export all loaded trades
+    const dataToExport = searchQuery.trim() ? filteredAndSortedTrades : trades;
+    if (dataToExport.length === 0) {
+      toast.error("No trades match the current filter");
+      return;
+    }
+    
+    const headers = ["Timestamp (UTC)", "Symbol", "Side", "Fiat Currency", "Amount", "Price", "Fee", "PnL (Fiat)", "PnL (%)"];
+    
+    const escapeCsv = (val: unknown) => {
+      const s = String(val ?? '');
+      return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    };
+
+    const formatTimestamp = (ts: string) => {
+      try {
+        const d = new Date(ts);
+        if (!isNaN(d.getTime())) {
+          return d.toISOString();
+        }
+      } catch (_) {}
+      return ts || '';
+    };
+
+    const rows = dataToExport.map(t => [
+      formatTimestamp(t.timestamp),
       t.symbol,
-      t.side,
-      t.amount.toString(),
-      t.price.toString(),
-      t.fee.toString(),
-      t.pnl_fiat.toString(),
-      t.pnl_percent.toString()
+      t.side?.toUpperCase() ?? '',
+      t.fiat_currency || 'USD',
+      t.amount != null ? Number(t.amount).toFixed(8).replace(/\.?0+$/, '') : '0',
+      t.price != null ? Number(t.price).toFixed(4).replace(/\.?0+$/, '') : '0',
+      t.fee != null ? Number(t.fee).toFixed(4).replace(/\.?0+$/, '') : '0',
+      t.pnl_fiat != null ? Number(t.pnl_fiat).toFixed(2) : '0.00',
+      t.pnl_percent != null ? Number(t.pnl_percent).toFixed(2) + '%' : '0.00%'
     ]);
     
-    const csv = [headers, ...rows].map(r => r.join(',')).join('\n');
-    const blob = new Blob([csv], { type: 'text/csv' });
+    const csv = [headers.map(escapeCsv), ...rows.map(r => r.map(escapeCsv))].map(r => r.join(',')).join('\r\n');
+    const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     
     const a = document.createElement('a');
@@ -81,6 +109,8 @@ export default function HistoryPage() {
     a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
+
+    toast.success(`Exported ${dataToExport.length} trade${dataToExport.length > 1 ? 's' : ''} to CSV`);
   };
 
   return (

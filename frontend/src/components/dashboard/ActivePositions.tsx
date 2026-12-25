@@ -24,10 +24,10 @@ function PositionRow({ symbol, amount, entryPrice }: { symbol: string, amount: n
     >
       <div className="space-y-1">
         <p className="text-xs font-medium text-neutral-500 uppercase tracking-wider">Symbol</p>
-        <p className="font-bold flex items-center gap-1.5 text-black dark:text-white">
+        <div className="font-bold flex items-center gap-1.5 text-black dark:text-white">
           <CryptoIcon symbol={symbol} size={20} />
           {symbol} <ArrowUpRight className="w-4 h-4 text-black dark:text-white" />
-        </p>
+        </div>
       </div>
       <div className="space-y-1">
         <p className="text-xs font-medium text-neutral-500 uppercase tracking-wider">Amount</p>

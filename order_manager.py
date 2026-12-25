@@ -60,7 +60,7 @@ class OrderManager:
                 # If live mode, place the order on CoinDCX FIRST before DB
                 if mode == 'live':
                     from exchange import CoinDCXClient
-                    client = CoinDCXClient()
+                    client = CoinDCXClient(config.get("coindcx_api_key"), config.get("coindcx_api_secret"))
                     
                     # PRE-TRADE SYNC
                     try:
@@ -71,7 +71,7 @@ class OrderManager:
                                 b_amt = float(b.get("balance", 0.0))
                                 if currency in ["USDT", "INR", "EUR"]:
                                     cur = "USD" if currency == "USDT" else currency
-                                    await database.set_balance(cur, b_amt, mode="live")
+                                    await database.set_balance(cur, b_amt, self.user_id, mode="live")
                     except (asyncio.TimeoutError, httpx.RequestError, httpx.HTTPStatusError) as sync_err:
                         logger.exception(f"Pre-trade balance sync failed: {sync_err}")
 
@@ -115,7 +115,7 @@ class OrderManager:
                                 msg = f"⚠️ WARNING: Live order timed out but APPEARS TO HAVE FILLED on exchange for {signal.symbol}. Bot paused to prevent desync. Manual check required."
                             else:
                                 msg = f"CRITICAL: Live order timed out for {signal.symbol}. Order status unknown — please verify manually on the exchange. Bot paused to prevent desync."
-                            asyncio.create_task(send_telegram_alert(msg))
+                            asyncio.create_task(send_telegram_alert(msg, user_id=self.user_id))
                         except Exception as alert_err:
                             logger.error(f"Failed to send Telegram alert: {alert_err}")
 
@@ -125,7 +125,7 @@ class OrderManager:
                         await database.update_bot_config({'is_paused': True}, self.user_id)
                         try:
                             from utils import send_telegram_alert
-                            asyncio.create_task(send_telegram_alert(f"CRITICAL: Live order network error for {signal.symbol}. Bot paused. {req_err}"))
+                            asyncio.create_task(send_telegram_alert(f"CRITICAL: Live order network error for {signal.symbol}. Bot paused. {req_err}", user_id=self.user_id))
                         except Exception as alert_err:
                             logger.error(f"Failed to send Telegram alert: {alert_err}")
                         resp = None
@@ -135,7 +135,7 @@ class OrderManager:
                         await database.update_bot_config({'is_paused': True}, self.user_id)
                         try:
                             from utils import send_telegram_alert
-                            asyncio.create_task(send_telegram_alert(f"CRITICAL: Live order rejected by exchange for {signal.symbol} (HTTP {status_code}). Bot paused."))
+                            asyncio.create_task(send_telegram_alert(f"CRITICAL: Live order rejected by exchange for {signal.symbol} (HTTP {status_code}). Bot paused.", user_id=self.user_id))
                         except Exception as alert_err:
                             logger.error(f"Failed to send Telegram alert: {alert_err}")
                         resp = None
@@ -215,7 +215,8 @@ class OrderManager:
                                 pnl_str = f"\nPnL: ${pnl_fiat:+.2f}" if signal.side == 'sell' else ""
                                 safe_symbol = html.escape(signal.symbol)
                                 asyncio.create_task(send_telegram_alert(
-                                    f"<b>{msg_side} {safe_symbol}</b>\nPrice: ${execution_price:,.2f}\nQty: {signal.amount}{pnl_str}"
+                                    f"<b>{msg_side} {safe_symbol}</b>\nPrice: ${execution_price:,.2f}\nQty: {signal.amount}{pnl_str}",
+                                    user_id=self.user_id
                                 ))
 
                         except RuntimeError:
@@ -233,7 +234,7 @@ class OrderManager:
                     # THEN ALERT
                     try:
                         from utils import send_telegram_alert
-                        asyncio.create_task(send_telegram_alert(f"CRITICAL: Internal database/execution error for {signal.symbol}. Bot paused."))
+                        asyncio.create_task(send_telegram_alert(f"CRITICAL: Internal database/execution error for {signal.symbol}. Bot paused.", user_id=self.user_id))
                     except Exception as alert_err:
                         logger.error(f"Failed to send Telegram alert: {alert_err}")
             finally:

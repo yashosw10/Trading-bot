@@ -17,14 +17,14 @@ async def test_isolation():
         # Register User 1
         res1 = await client.post("/api/auth/register", json={"email": email1, "password": "password123"})
         data1 = res1.json()
-        token1 = data1["token"]
         user_id1 = data1["user_id"]
+        token1 = create_access_token({"sub": str(user_id1)})
         
         # Register User 2
         res2 = await client.post("/api/auth/register", json={"email": email2, "password": "password123"})
         data2 = res2.json()
-        token2 = data2["token"]
         user_id2 = data2["user_id"]
+        token2 = create_access_token({"sub": str(user_id2)})
         
         print(f"User 1: {user_id1}, User 2: {user_id2}")
         

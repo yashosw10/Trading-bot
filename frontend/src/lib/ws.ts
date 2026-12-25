@@ -1,4 +1,4 @@
-import { api, WS_URL } from "./api";
+import { api, WS_URL, getWsUrl } from "./api";
 
 type WsCallback = (data: any) => void;
 
@@ -41,12 +41,12 @@ class WebSocketManager {
     this.isConnecting = true;
 
     try {
-      if (!this.ticketPromise) {
-        this.ticketPromise = api.getWsTicket().then(res => res.ticket);
-      }
-      const ticket = await this.ticketPromise;
+      const ticketRes = await api.getWsTicket();
+      const ticket = ticketRes.ticket;
+      this.ticketPromise = null;
       
-      const currentWs = new WebSocket(`${WS_URL}?ticket=${ticket}`);
+      const wsUrl = typeof getWsUrl === "function" ? getWsUrl() : WS_URL;
+      const currentWs = new WebSocket(`${wsUrl}?ticket=${ticket}`);
       this.ws = currentWs;
       
       currentWs.onopen = () => {
@@ -83,7 +83,7 @@ class WebSocketManager {
       };
 
       currentWs.onerror = (error) => {
-        console.error("WebSocket error:", error);
+        console.warn(`[WebSocket] Connection issue on ${wsUrl}`);
       };
       
     } catch (error: any) {
@@ -100,7 +100,8 @@ class WebSocketManager {
     }
   }
 
-  private disconnect() {
+  public disconnect() {
+    this.subscribers.clear();
     if (this.ws) {
       this.ws.close();
       this.ws = null;
@@ -108,6 +109,7 @@ class WebSocketManager {
     this.isConnecting = false;
     this.ticketPromise = null;
     this.initialMessages.clear();
+    this.reconnectAttempts = 0;
   }
 }
 

@@ -49,7 +49,7 @@ export default function NotificationDropdown() {
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 10, scale: 0.95 }}
             transition={{ duration: 0.15 }}
-            className="absolute right-0 mt-2 w-80 sm:w-96 border border-[var(--border)] bg-[var(--surface)] rounded-none shadow-2xl z-50 overflow-hidden flex flex-col"
+            className="absolute right-0 mt-2 w-80 sm:w-96 border border-[var(--border)] bg-white dark:bg-[#111111] rounded-none shadow-2xl z-50 overflow-hidden flex flex-col"
             style={{ maxHeight: "calc(100vh - 100px)" }}
           >
             <div className="p-4 border-b border-[var(--border)] flex items-center justify-between bg-[var(--surface-secondary)]">

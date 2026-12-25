@@ -5,16 +5,16 @@ import httpx
 from loguru import logger
 import google.generativeai as genai
 
-async def generate_system_summary(strategy_engine=None) -> str:
+async def generate_system_summary(strategy_engine=None, user_id: int = 1) -> str:
     """Generates a markdown summary of the system's current state."""
-    config = await database.get_bot_config()
+    config = await database.get_bot_config(user_id)
     mode = config.get("mode", "paper")
     
-    pnl_usd = await database.get_24h_pnl("USD", mode=mode)
-    total_pnl = await database.get_total_profit("USD", mode=mode)
+    pnl_usd = await database.get_24h_pnl("USD", user_id, mode=mode)
+    total_pnl = await database.get_total_profit("USD", user_id, mode=mode)
     
-    positions = await database.get_all_positions(mode=mode)
-    usd_bal = await database.get_balance("USD", mode=mode)
+    positions = await database.get_all_positions(user_id, mode=mode)
+    usd_bal = await database.get_balance("USD", user_id, mode=mode)
     
     report = f"# System Summary Report ({mode.upper()} MODE)\n\n"
     report += f"**Generated At:** {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC')}\n\n"
@@ -52,9 +52,9 @@ async def generate_system_summary(strategy_engine=None) -> str:
                 
     return report
 
-async def generate_trade_suggestions(strategy_engine=None) -> str:
+async def generate_trade_suggestions(strategy_engine=None, user_id: int = 1) -> str:
     """Uses Gemini API to generate manual trade suggestions based on system data."""
-    config = await database.get_bot_config()
+    config = await database.get_bot_config(user_id)
     api_key = config.get("llm_api_key", "").strip()
     
     import os
@@ -68,7 +68,7 @@ async def generate_trade_suggestions(strategy_engine=None) -> str:
     
     # Gather system context
     mode = config.get("mode", "paper")
-    positions = await database.get_all_positions(mode=mode)
+    positions = await database.get_all_positions(user_id, mode=mode)
     
     context = "Here is the current state of my crypto trading bot:\n\n"
     context += f"Mode: {mode}\n"

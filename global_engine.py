@@ -24,7 +24,9 @@ class GlobalEngine:
             
             # Instantiate user engines
             strat = StrategyEngine(data_queue=u_data_queue, order_queue=u_order_queue, user_id=user_id)
-            om = OrderManager(order_queue=u_order_queue, broadcast_cb=self.broadcast_ws, on_order_completed=strat.on_order_completed, user_id=user_id)
+            async def user_broadcast(msg: str):
+                await self.broadcast_ws(msg, user_id=user_id)
+            om = OrderManager(order_queue=u_order_queue, broadcast_cb=user_broadcast, on_order_completed=strat.on_order_completed, user_id=user_id)
             
             self.user_engines[user_id] = strat
             self.user_order_managers[user_id] = om
@@ -57,5 +59,5 @@ class GlobalEngine:
             except asyncio.TimeoutError:
                 pass
             except Exception as e:
-                logger.error(f"GlobalEngine error: {e}")
+                logger.exception(f"GlobalEngine error: {e}")
                 pass

@@ -14,8 +14,10 @@ if [ ! -f .env ]; then
 COINDCX_API_KEY=
 COINDCX_API_SECRET=
 API_SECRET_KEY=
-API_KEY=liquidglass-secure-token-9988
+API_KEY=
 GEMINI_API_KEY=
+JWT_SECRET=
+MASTER_ENCRYPTION_KEY=
 EOF
     echo "❌ Please fill out the .env file with your API keys and run ./deploy.sh again."
     exit 1

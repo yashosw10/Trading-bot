@@ -24,8 +24,8 @@ export default function CryptoIcon({ symbol, className = '', size = 24 }: Crypto
 
   if (!mounted) {
     return (
-      <div 
-        className={`flex items-center justify-center rounded-full bg-surface-secondary border border-border flex-shrink-0 ${className}`}
+      <span 
+        className={`inline-flex items-center justify-center rounded-full bg-surface-secondary border border-border flex-shrink-0 ${className}`}
         style={{ width: size, height: size }}
       />
     );
@@ -33,18 +33,18 @@ export default function CryptoIcon({ symbol, className = '', size = 24 }: Crypto
 
   if (hasError) {
     return (
-      <div 
-        className={`flex items-center justify-center rounded-full bg-surface-secondary border border-border flex-shrink-0 font-bold text-neutral-500 uppercase ${className}`}
+      <span 
+        className={`inline-flex items-center justify-center rounded-full bg-surface-secondary border border-border flex-shrink-0 font-bold text-neutral-500 uppercase ${className}`}
         style={{ width: size, height: size, fontSize: Math.max(10, size * 0.45) }}
       >
         {baseAsset.charAt(0)}
-      </div>
+      </span>
     );
   }
 
   return (
-    <div 
-      className={`relative flex-shrink-0 overflow-hidden rounded-full ${className}`}
+    <span 
+      className={`relative inline-flex flex-shrink-0 overflow-hidden rounded-full ${className}`}
       style={{ width: size, height: size }}
     >
       <Image
@@ -56,6 +56,6 @@ export default function CryptoIcon({ symbol, className = '', size = 24 }: Crypto
         className="object-contain"
         unoptimized
       />
-    </div>
+    </span>
   );
 }

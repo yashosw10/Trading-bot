@@ -69,6 +69,7 @@ class Streamer:
                         usd_to_eur = await database.get_fx_rate("EUR")
 
                         found_coins = []
+                        polled_symbols = []
                         for market in markets:
                             raw_symbol = market.get('market')
                             if raw_symbol in target_raw_markets:
@@ -77,6 +78,7 @@ class Streamer:
                                 else:
                                     formatted_symbol = f"{raw_symbol[:-4]}/{raw_symbol[-4:]}"
                                 
+                                polled_symbols.append(formatted_symbol)
                                 price_usd = float(market.get('last_price', 0) or 0)
                                 price_inr = price_usd * usd_to_inr
                                 price_eur = price_usd * usd_to_eur
@@ -103,7 +105,8 @@ class Streamer:
                                 
                                 found_coins.append(market)
                         
-                        logger.debug("Successfully polled CoinDCX Top 5 prices.")
+                        coins_str = ", ".join(polled_symbols) if polled_symbols else ", ".join(symbols)
+                        logger.debug(f"Successfully polled CoinDCX prices for: {coins_str}")
                         self.last_coins_data = found_coins
                     elif status == 429:
                         backoff_time = min(backoff_time * 2, 60.0)

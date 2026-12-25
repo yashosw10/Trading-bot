@@ -2,9 +2,9 @@ import httpx
 import database
 from loguru import logger
 
-async def send_telegram_alert(msg: str):
+async def send_telegram_alert(msg: str, user_id: int = 1):
     try:
-        config = await database.get_bot_config()
+        config = await database.get_bot_config(user_id)
         token = config.get("telegram_bot_token")
         chat_id = config.get("telegram_chat_id")
 
@@ -37,23 +37,27 @@ async def send_telegram_alert(msg: str):
 
 async def send_daily_summary():
     try:
-        config = await database.get_bot_config()
-        if not config.get("daily_summary_enabled", False):
-            return
-            
-        mode = config.get("mode", "paper")
-        pnl_usd = await database.get_24h_pnl("USD", mode=mode)
-        
-        msg = "📊 <b>Daily Summary</b>\n\n"
-        msg += f"<b>24h PnL (USD):</b> ${pnl_usd:+.2f}\n"
-        
-        # Optionally add total profit
-        total_pnl = await database.get_total_profit("USD", mode=mode)
-        msg += f"<b>Total PnL (USD):</b> ${total_pnl:+.2f}\n"
-        
-        await send_telegram_alert(msg)
+        users = await database.get_all_users()
+        for user in users:
+            uid = user["id"]
+            try:
+                config = await database.get_bot_config(uid)
+                if not config.get("daily_summary_enabled", False):
+                    continue
+                    
+                mode = config.get("mode", "paper")
+                pnl_usd = await database.get_24h_pnl("USD", uid, mode=mode)
+                total_pnl = await database.get_total_profit("USD", uid, mode=mode)
+                
+                msg = "📊 <b>Daily Summary</b>\n\n"
+                msg += f"<b>24h PnL (USD):</b> ${pnl_usd:+.2f}\n"
+                msg += f"<b>Total PnL (USD):</b> ${total_pnl:+.2f}\n"
+                
+                await send_telegram_alert(msg, user_id=uid)
+            except Exception as user_err:
+                logger.error(f"Error sending daily summary for user {uid}: {user_err}")
     except Exception as e:
-        logger.error(f"Error sending daily summary: {e}")
+        logger.error(f"Error sending daily summary loop: {e}")
 
 
 async def fetch_current_price(symbol: str) -> float:

@@ -5,8 +5,6 @@ from datetime import datetime, timezone
 import sys
 import uuid
 import joblib
-import pandas as pd
-import pandas_ta as ta
 
 from loguru import logger
 from models import TickerData, TradeSignal
@@ -349,6 +347,10 @@ class StrategyEngine:
         # --- PHASE 5: ML PREDICTIVE FILTER ---
         if self.ml_model and len(st.raw_prices) >= 30:
             try:
+                # These analytics packages have a large import graph (including
+                # numba). Load them only when ML features are actually evaluated.
+                import pandas as pd
+                import pandas_ta as ta
                 df = pd.DataFrame([{"close": p} for p in list(st.raw_prices)[-30:]])
                 df['rsi'] = df.ta.rsi(length=14)
                 df['macd'] = df.ta.macd(fast=12, slow=26, signal=9)['MACD_12_26_9']
@@ -555,7 +557,8 @@ class StrategyEngine:
         if active_mode == "live":
             try:
                 from exchange import CoinDCXClient
-                client = CoinDCXClient()
+                config = await database.get_bot_config(self.user_id)
+                client = CoinDCXClient(config.get("coindcx_api_key"), config.get("coindcx_api_secret"))
                 live_balances = await client.get_balances()
                 if isinstance(live_balances, list):
                     for b in live_balances:
@@ -563,7 +566,7 @@ class StrategyEngine:
                         b_amt = float(b.get("balance", 0.0))
                         if currency in ["USDT", "INR", "EUR"]:
                             cur = "USD" if currency == "USDT" else currency
-                            await database.set_balance(cur, b_amt, mode="live")
+                            await database.set_balance(cur, b_amt, self.user_id, mode="live")
                             if cur == self.fiat_currency:
                                 self.starting_balance = b_amt
             except httpx.HTTPError as e:
@@ -670,7 +673,7 @@ class StrategyEngine:
                 self.states[sym] = state
                 logger.info(f"Hydrated persistent state for {sym} on boot")
             except Exception as e:
-                logger.error(f"Failed to hydrate state for {sym}: {e}")
+                logger.exception(f"Failed to hydrate state for {sym}: {e}")
 
         async def _macro_loop():
             while not shutdown_event.is_set():
@@ -694,8 +697,8 @@ class StrategyEngine:
                     logger.error(f"Volume loop error: {e}")
                 await asyncio.sleep(60)
 
-        asyncio.create_task(_macro_loop())
-        asyncio.create_task(_volume_loop())
+        macro_task = asyncio.create_task(_macro_loop())
+        vol_task = asyncio.create_task(_volume_loop())
 
         while not shutdown_event.is_set():
             try:
@@ -989,6 +992,8 @@ class StrategyEngine:
             except asyncio.CancelledError:
                 break
             except Exception as e:
-                logger.error(f"Strategy error: {e}")
+                logger.exception(f"Strategy error: {e}")
 
+        macro_task.cancel()
+        vol_task.cancel()
         logger.info("Strategy Engine stopped gracefully.")

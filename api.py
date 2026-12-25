@@ -6,10 +6,9 @@ from slowapi.errors import RateLimitExceeded
 from fastapi import Request
 limiter = Limiter(key_func=get_remote_address)
 
-from dotenv import load_dotenv
-load_dotenv()
-from datetime import datetime, timezone
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Request, BackgroundTasks, HTTPException
+import config  # Load project environment before importing auth/database consumers.
+from datetime import datetime, timedelta, timezone
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Request, BackgroundTasks, HTTPException, Response
 from fastapi.middleware.cors import CORSMiddleware
 from contextlib import asynccontextmanager
 from loguru import logger
@@ -64,7 +63,7 @@ async def position_reconciliation_loop(shutdown_event: asyncio.Event):
                 config = await database.get_bot_config(user_id)
                 if config.get("mode", "paper") == "live":
                     from exchange import CoinDCXClient
-                    client = CoinDCXClient()
+                    client = CoinDCXClient(config.get("coindcx_api_key"), config.get("coindcx_api_secret"))
                     live_balances = await client.get_balances()
                     if isinstance(live_balances, list):
                         exchange_assets = {b.get("currency"): float(b.get("balance", 0.0)) for b in live_balances}
@@ -103,7 +102,7 @@ async def position_reconciliation_loop(shutdown_event: asyncio.Event):
                     logger.error(f"Reconciliation error for user {users[idx]['id']}: {res}")
                             
         except Exception as e:
-            logger.error(f"Reconciliation loop error: {e}")
+            logger.exception(f"Reconciliation loop error: {e}")
             
         try:
             await asyncio.wait_for(shutdown_event.wait(), timeout=300.0) # Run every 5 mins
@@ -128,8 +127,11 @@ async def lifespan(app: FastAPI):
     data_queue = asyncio.Queue()
     order_queue = asyncio.Queue()
 
-    async def broadcast_ws(msg: str):
-        await manager.broadcast(msg)
+    async def broadcast_ws(msg: str, user_id: int = None):
+        if user_id is not None:
+            await manager.broadcast_to_user(user_id, msg)
+        else:
+            await manager.broadcast(msg)
 
     from global_engine import GlobalEngine
     streamer = Streamer(queue=data_queue, symbol='BTC/USDT', broadcast_cb=broadcast_ws)
@@ -186,7 +188,7 @@ async def send_otp_email(to_email: str, otp: str):
     
     smtp_server = os.environ.get("SMTP_SERVER")
     if not smtp_server:
-        logger.info(f"VERIFICATION EMAIL for {to_email}: Your 6-digit OTP is {otp}")
+        logger.warning("Verification email is not configured; OTP delivery is unavailable")
         return
         
     smtp_port = int(os.environ.get("SMTP_PORT", "587"))
@@ -234,7 +236,7 @@ async def register(req: AuthRequest, request: Request, bg_tasks: BackgroundTasks
 
 @app.post("/api/auth/login")
 @limiter.limit("10/minute")
-async def login(req: AuthRequest, request: Request):
+async def login(req: AuthRequest, request: Request, response: Response):
     from fastapi import HTTPException
     user = await database.get_user_by_email(req.email)
     if not user or not auth.verify_password(req.password, user["password_hash"]):
@@ -244,7 +246,9 @@ async def login(req: AuthRequest, request: Request):
         raise HTTPException(status_code=403, detail="Email not verified")
         
     token = auth.create_access_token({"sub": str(user["id"])})
-    return {"status": "success", "token": token, "user_id": user["id"]}
+    is_prod = os.getenv("NODE_ENV") == "production"
+    response.set_cookie(key="token", value=token, httponly=True, secure=is_prod, samesite="lax", max_age=604800)
+    return {"status": "success", "user_id": user["id"]}
 
 @app.post("/api/auth/verify")
 @limiter.limit("5/minute")
@@ -275,6 +279,18 @@ async def resend_otp(req: ResendOTPRequest, request: Request, bg_tasks: Backgrou
 async def get_me(user_id: int = Depends(auth.get_current_user)):
     return {"user_id": user_id}
 
+@app.post("/api/auth/logout")
+async def logout(response: Response):
+    is_prod = os.getenv("NODE_ENV") == "production"
+    response.delete_cookie(
+        key="token",
+        path="/",
+        httponly=True,
+        secure=is_prod,
+        samesite="lax"
+    )
+    return {"status": "success", "message": "Logged out successfully"}
+
 
 import os
 
@@ -298,8 +314,10 @@ ws_tickets = {}
 
 @app.get("/api/ws-ticket")
 async def get_ws_ticket(user_id: int = Depends(auth.get_current_user)):
+    if not await database.is_verified_user(user_id):
+        raise HTTPException(status_code=403, detail="Verified account required")
     ticket = str(uuid.uuid4())
-    ws_tickets[ticket] = user_id
+    ws_tickets[ticket] = (user_id, asyncio.get_running_loop().time() + 60)
     
     async def expire_ticket():
         await asyncio.sleep(60)
@@ -391,7 +409,7 @@ async def get_balances(user_id: int = Depends(auth.get_current_user)):
     config = await database.get_bot_config(user_id)
     if config.get("mode") == "live":
         from exchange import CoinDCXClient
-        client = CoinDCXClient()
+        client = CoinDCXClient(config.get("coindcx_api_key"), config.get("coindcx_api_secret"))
         import httpx
         try:
             live_balances = await client.get_balances()
@@ -495,12 +513,59 @@ async def get_trades(user_id: int = Depends(auth.get_current_user)):
                 })
     return trades
 
+@app.get("/api/trades/export")
+async def export_trades_csv(user_id: int = Depends(auth.get_current_user)):
+    import csv
+    import io
+    
+    config = await database.get_bot_config(user_id)
+    mode = config.get("mode", "paper")
+    
+    output = io.StringIO()
+    output.write('\ufeff')  # UTF-8 BOM for Excel compatibility
+    writer = csv.writer(output)
+    writer.writerow(["Timestamp (UTC)", "Symbol", "Side", "Fiat Currency", "Amount", "Price", "Fee", "PnL (Fiat)", "PnL (%)"])
+    
+    async with database.get_db_conn() as db:
+        async with db.execute(
+            f'SELECT symbol, side, fiat_currency, amount, price, fee, pnl_fiat, pnl_percent, timestamp FROM trades_{mode} WHERE user_id = ? ORDER BY id DESC', 
+            (user_id,)
+        ) as cursor:
+            async for row in cursor:
+                ts = row[8] + "Z" if row[8] and not row[8].endswith("Z") else (row[8] or "")
+                writer.writerow([
+                    ts,
+                    row[0],
+                    row[1].upper() if row[1] else "",
+                    row[2] or "USD",
+                    f"{row[3]:.8f}".rstrip('0').rstrip('.') if row[3] is not None else "0",
+                    f"{row[4]:.4f}".rstrip('0').rstrip('.') if row[4] is not None else "0",
+                    f"{row[5]:.4f}".rstrip('0').rstrip('.') if row[5] is not None else "0",
+                    f"{row[6]:+.2f}" if row[6] is not None else "+0.00",
+                    f"{row[7]:+.2f}%" if row[7] is not None else "+0.00%"
+                ])
+                
+    csv_bytes = output.getvalue().encode('utf-8')
+    today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    return Response(
+        content=csv_bytes,
+        media_type="text/csv; charset=utf-8",
+        headers={
+            "Content-Disposition": f"attachment; filename=trades_history_{today_str}.csv"
+        }
+    )
+
 @app.get("/api/ohlcv")
 async def get_ohlcv(symbol: str = "BTC/USDT", interval: str = "1h", limit: int = 100):
     import httpx
     
+    # Normalize symbol e.g. "ZEC" -> "ZEC/USDT"
+    clean_sym = symbol.strip().upper()
+    if "/" not in clean_sym:
+        clean_sym = f"{clean_sym}/USDT"
+        
     # Format symbol for CoinDCX e.g. BTC/USDT -> B-BTC_USDT
-    market = f"B-{symbol.replace('/', '_')}"
+    market = f"B-{clean_sym.replace('/', '_')}"
     
     try:
         async with httpx.AsyncClient() as client:
@@ -589,6 +654,14 @@ async def api_get_config(request: Request, user_id: int = Depends(auth.get_curre
         else:
             config["llm_api_key"] = "***"
             
+    # Mask CoinDCX API Key and Secret
+    if config.get("coindcx_api_key"):
+        key = config["coindcx_api_key"]
+        config["coindcx_api_key"] = f"{key[:4]}***{key[-4:]}" if len(key) > 8 else "***"
+        
+    if config.get("coindcx_api_secret"):
+        config["coindcx_api_secret"] = "***"
+            
     return config
 
 @app.put("/api/config")
@@ -602,6 +675,14 @@ async def api_put_config(config: dict, request: Request, user_id: int = Depends(
         
     if config.get("llm_api_key") and "***" in config["llm_api_key"]:
         config["llm_api_key"] = old_config.get("llm_api_key", "")
+        
+    if config.get("coindcx_api_key") and "***" in config["coindcx_api_key"]:
+        config["coindcx_api_key"] = old_config.get("coindcx_api_key", "")
+        
+    if config.get("coindcx_api_secret") == "***":
+        # we don't return the secret at all, so just remove it from config 
+        # so update_bot_config doesn't overwrite it with empty string
+        config.pop("coindcx_api_secret", None)
     
     success = await database.update_bot_config(config, user_id)
     if success:
@@ -681,8 +762,12 @@ async def kill_bot(request: Request, user_id: int = Depends(auth.get_current_use
 @app.websocket("/ws")
 async def websocket_endpoint(websocket: WebSocket):
     ticket = websocket.query_params.get("ticket")
-    user_id = ws_tickets.pop(ticket, None)
-    if not user_id:
+    ticket_data = ws_tickets.pop(ticket, None)
+    if not ticket_data:
+        await websocket.close(code=1008)
+        return
+    user_id, expires_at = ticket_data
+    if asyncio.get_running_loop().time() > expires_at or not await database.is_verified_user(user_id):
         await websocket.close(code=1008)
         return
     await manager.connect(websocket, user_id)
@@ -766,7 +851,7 @@ async def test_telegram(user_id: int = Depends(auth.get_current_user)):
         if not token or not chat_id:
             return {"status": "error", "message": "Credentials missing. Did you click 'Save Config' first?"}
             
-        success, err_msg = await send_telegram_alert("🔔 <b>Test Alert</b>\nThis is a test message from your Trading Bot.")
+        success, err_msg = await send_telegram_alert("🔔 <b>Test Alert</b>\nThis is a test message from your Trading Bot.", user_id=user_id)
         if success:
             return {"status": "success", "message": "Test alert sent! Check your Telegram app."}
         else:
@@ -826,7 +911,7 @@ async def manual_order(order: OrderRequest, request: Request, user_id: int = Dep
     # Live execution on exchange
     if mode == "live":
         from exchange import CoinDCXClient
-        client = CoinDCXClient()
+        client = CoinDCXClient(config.get("coindcx_api_key"), config.get("coindcx_api_secret"))
         import httpx
         import asyncio
         try:
@@ -894,7 +979,7 @@ async def run_backtest_endpoint(req: BacktestRequest, user_id: int = Depends(aut
     result = await run_backtest(req.symbol, req.interval, req.limit, config)
     if not result:
         raise HTTPException(status_code=400, detail="Not enough data to run backtest")
-    success = await database.insert_backtest_result(result)
+    success = await database.insert_backtest_result(result, user_id)
     if not success:
         raise HTTPException(status_code=500, detail="Failed to save backtest result")
     return {"status": "success", "result": result}
@@ -917,7 +1002,7 @@ async def get_report_summary(request: Request, user_id: int = Depends(auth.get_c
         from llm_report import generate_system_summary
         ge = getattr(request.app.state, "global_engine", None)
         strategy = ge.user_engines.get(user_id) if ge else None
-        report_md = await generate_system_summary(strategy)
+        report_md = await generate_system_summary(strategy, user_id=user_id)
         return {"status": "success", "report": report_md}
     except Exception as e:
         logger.error(f"Error generating summary: {e}")
@@ -929,7 +1014,7 @@ async def get_report_suggestions(request: Request, user_id: int = Depends(auth.g
         from llm_report import generate_trade_suggestions
         ge = getattr(request.app.state, "global_engine", None)
         strategy = ge.user_engines.get(user_id) if ge else None
-        report_md = await generate_trade_suggestions(strategy)
+        report_md = await generate_trade_suggestions(strategy, user_id=user_id)
         return {"status": "success", "report": report_md}
     except Exception as e:
         logger.error(f"Error generating AI suggestions: {e}")

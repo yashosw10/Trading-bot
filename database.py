@@ -2,20 +2,42 @@ import aiosqlite
 import asyncio
 from loguru import logger
 import contextlib
+import os
+from cryptography.fernet import Fernet
+from config import required_secret
+
+def get_cipher():
+    key = required_secret("MASTER_ENCRYPTION_KEY")
+    return Fernet(key.encode() if isinstance(key, str) else key)
+
+def encrypt_api_key(value: str) -> str:
+    if not value: return ""
+    return get_cipher().encrypt(value.encode()).decode()
+
+def decrypt_api_key(token: str) -> str:
+    if not token: return ""
+    return get_cipher().decrypt(token.encode()).decode()
 
 DB_FILE = 'paper_trading.db'
 
 _db_conn = None
+_db_lock = asyncio.Lock()
 
 @contextlib.asynccontextmanager
 async def get_db_conn():
     global _db_conn
-    if _db_conn is None:
-        _db_conn = await aiosqlite.connect(DB_FILE)
-        _db_conn.row_factory = aiosqlite.Row
-        await _db_conn.execute("PRAGMA journal_mode=WAL;")
-        await _db_conn.execute("PRAGMA busy_timeout=5000;")
-    yield _db_conn
+    async with _db_lock:
+        if _db_conn is None:
+            _db_conn = await aiosqlite.connect(DB_FILE)
+            _db_conn.row_factory = aiosqlite.Row
+            await _db_conn.execute("PRAGMA journal_mode=WAL;")
+            await _db_conn.execute("PRAGMA busy_timeout=5000;")
+        try:
+            yield _db_conn
+        except BaseException:
+            if _db_conn.in_transaction:
+                await _db_conn.rollback()
+            raise
 
 
 def _safe_mode(mode: str) -> str:
@@ -24,6 +46,7 @@ def _safe_mode(mode: str) -> str:
     return mode
 
 async def init_db():
+    get_cipher()  # Fail fast on boot if MASTER_ENCRYPTION_KEY is missing
     async with get_db_conn() as db:
         await db.execute('''
             CREATE TABLE IF NOT EXISTS users (
@@ -106,6 +129,8 @@ async def init_db():
                 tp_tranche_2_pct REAL DEFAULT 35.0,
                 auto_tune_enabled BOOLEAN DEFAULT 0,
                 llm_api_key TEXT DEFAULT '',
+                coindcx_api_key_enc TEXT DEFAULT '',
+                coindcx_api_secret_enc TEXT DEFAULT '',
                 updated_at TEXT DEFAULT (datetime('now'))
             )
         ''')
@@ -158,10 +183,10 @@ async def init_db():
 
 # --- User Management ---
 async def create_user(email: str, password_hash: str) -> tuple[int, str]:
-    import random
+    import secrets
     import hashlib
     import datetime
-    otp = str(random.randint(100000, 999999))
+    otp = f"{secrets.randbelow(900000) + 100000:06d}"
     otp_hash = hashlib.sha256(otp.encode()).hexdigest()
     expires_at = (datetime.datetime.utcnow() + datetime.timedelta(minutes=10)).isoformat()
     
@@ -181,24 +206,29 @@ async def create_user(email: str, password_hash: str) -> tuple[int, str]:
 
 async def verify_user(email: str, otp: str) -> tuple[bool, str]:
     import hashlib
+    import hmac
     import datetime
     async with get_db_conn() as db:
+        await db.execute("BEGIN IMMEDIATE")
         async with db.execute("SELECT id, otp_hash, otp_expires_at, otp_attempts FROM users WHERE email = ? AND is_verified = 0", (email,)) as cursor:
             row = await cursor.fetchone()
             if not row:
+                await db.rollback()
                 return False, "User not found or already verified"
             
             if row['otp_attempts'] >= 5:
+                await db.rollback()
                 return False, "Too many failed attempts. Please request a new OTP."
                 
             expires_at_str = row['otp_expires_at']
             if expires_at_str:
                 expires_at = datetime.datetime.fromisoformat(expires_at_str)
                 if datetime.datetime.utcnow() > expires_at:
+                    await db.rollback()
                     return False, "OTP has expired. Please request a new one."
             
             provided_hash = hashlib.sha256(otp.encode()).hexdigest()
-            if provided_hash != row['otp_hash']:
+            if not hmac.compare_digest(provided_hash, row['otp_hash'] or ""):
                 await db.execute("UPDATE users SET otp_attempts = otp_attempts + 1 WHERE id = ?", (row['id'],))
                 await db.commit()
                 return False, "Invalid OTP"
@@ -208,10 +238,10 @@ async def verify_user(email: str, otp: str) -> tuple[bool, str]:
             return True, "Verified successfully"
 
 async def resend_otp(email: str) -> str:
-    import random
+    import secrets
     import hashlib
     import datetime
-    otp = str(random.randint(100000, 999999))
+    otp = f"{secrets.randbelow(900000) + 100000:06d}"
     otp_hash = hashlib.sha256(otp.encode()).hexdigest()
     expires_at = (datetime.datetime.utcnow() + datetime.timedelta(minutes=10)).isoformat()
     
@@ -228,6 +258,12 @@ async def get_user_by_email(email: str) -> dict:
         async with db.execute("SELECT * FROM users WHERE email = ?", (email,)) as cursor:
             row = await cursor.fetchone()
             return dict(row) if row else None
+
+async def is_verified_user(user_id: int) -> bool:
+    async with get_db_conn() as db:
+        async with db.execute("SELECT is_verified FROM users WHERE id = ?", (user_id,)) as cursor:
+            row = await cursor.fetchone()
+            return bool(row and row[0])
 
 async def get_active_users() -> list[int]:
     """Returns all user_ids that have a bot configuration"""
@@ -420,7 +456,7 @@ async def execute_trade(symbol: str, side: str, fiat_currency: str, amount: floa
             await db.commit()
             return True
 
-async def get_bot_config(user_id: int) -> dict:
+async def get_bot_config(user_id: int = 1) -> dict:
     async with get_db_conn() as db:
         async with db.execute('SELECT * FROM bot_config WHERE user_id = ?', (user_id,)) as cursor:
             row = await cursor.fetchone()
@@ -433,6 +469,12 @@ async def get_bot_config(user_id: int) -> dict:
                 config["auto_tune_enabled"] = bool(config.get("auto_tune_enabled", 0))
                 sym = config.get("symbols", "")
                 config["symbols"] = sym.split(",") if sym else ["BTC/USDT", "ETH/USDT", "BNB/USDT", "SOL/USDT", "XRP/USDT"]
+                
+                enc_key = config.pop("coindcx_api_key_enc", "")
+                enc_secret = config.pop("coindcx_api_secret_enc", "")
+                config["coindcx_api_key"] = decrypt_api_key(enc_key) if enc_key else ""
+                config["coindcx_api_secret"] = decrypt_api_key(enc_secret) if enc_secret else ""
+                
                 return config
             return {}
 
@@ -446,18 +488,28 @@ async def update_bot_config(config: dict, user_id: int) -> bool:
             'symbols', 'fee_rate', 'slippage_rate',
             'base_order', 'volume_multiplier', 'max_dca_layers', 'per_trade_stop_pct',
             'rsi_entry_gate', 'grid_tight', 'grid_wide', 'tp_tranche_1_pct', 'tp_tranche_2_pct',
-            'auto_tune_enabled', 'llm_api_key'
+            'auto_tune_enabled', 'llm_api_key', 'coindcx_api_key', 'coindcx_api_secret'
         ]
         for k, v in config.items():
             if k in allowed_keys:
                 if k == 'mode' and v not in ('paper', 'live'):
                     logger.warning(f"Invalid mode '{v}' requested, ignoring.")
                     continue
-                set_clauses.append(f"{k} = ?")
-                if k == 'symbols' and isinstance(v, list):
-                    values.append(",".join(v))
+                
+                if k == 'coindcx_api_key':
+                    set_clauses.append("coindcx_api_key_enc = ?")
+                    values.append(encrypt_api_key(v))
+                elif k == 'coindcx_api_secret':
+                    # Only update if the user actually sent a new secret, avoid overwriting with empty
+                    if v and v.strip() != "":
+                        set_clauses.append("coindcx_api_secret_enc = ?")
+                        values.append(encrypt_api_key(v))
                 else:
-                    values.append(v)
+                    set_clauses.append(f"{k} = ?")
+                    if k == 'symbols' and isinstance(v, list):
+                        values.append(",".join(v))
+                    else:
+                        values.append(v)
         if not set_clauses:
             return False
         
@@ -507,15 +559,18 @@ async def update_fx_rate(currency: str, rate: float):
 
 async def get_all_active_symbols() -> list:
     async with get_db_conn() as db:
-        async with db.execute("SELECT symbols FROM bot_config WHERE is_paused = 0") as cursor:
+        async with db.execute("SELECT symbols FROM bot_config") as cursor:
             rows = await cursor.fetchall()
             all_symbols = set()
             for row in rows:
                 syms = row[0]
                 if syms:
                     for s in syms.split(","):
-                        if s.strip():
-                            all_symbols.add(s.strip())
+                        clean_s = s.strip().upper()
+                        if clean_s:
+                            clean_s = clean_s if "/" in clean_s else f"{clean_s}/USDT"
+                            all_symbols.add(clean_s)
+
             if not all_symbols:
                 return ["BTC/USDT", "ETH/USDT"]
             return list(all_symbols)

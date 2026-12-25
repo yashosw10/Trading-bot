@@ -10,6 +10,7 @@ import StrategyTuningPanel from "@/components/settings/StrategyTuningPanel";
 import NotificationSettingsPanel from "@/components/settings/NotificationSettingsPanel";
 import TradingPairsPanel from "@/components/settings/TradingPairsPanel";
 import LlmSettingsPanel from "@/components/settings/LlmSettingsPanel";
+import CoinDcxSettingsPanel from "@/components/settings/CoinDcxSettingsPanel";
 
 export default function SettingsPage() {
   const { theme, setTheme } = useTheme();
@@ -105,40 +106,7 @@ export default function SettingsPage() {
           <TradingPairsPanel />
           <LlmSettingsPanel />
 
-          <div className="border border-border bg-surface rounded-none p-6 relative overflow-hidden group">
-            <div className="absolute top-6 right-6">
-              <span className="px-3 py-1 rounded-full bg-amber-500/10 text-amber-600 dark:text-amber-400 text-xs font-semibold uppercase tracking-wider">
-                Coming Soon
-              </span>
-            </div>
-            <h3 className="text-lg font-semibold mb-6 flex items-center gap-2 text-neutral-400">
-              <Key className="w-5 h-5" />
-              API Connections
-            </h3>
-            <form onSubmit={handleMockSubmit} className="space-y-4 opacity-60">
-              <div>
-                <label className="text-sm font-medium text-neutral-500">Binance API Key</label>
-                <input
-                  type="password"
-                  placeholder="••••••••••••••••••••••••"
-                  className="w-full mt-1 bg-black/5 dark:bg-white/5 border border-black/10 dark:border-white/10 rounded-xl px-4 py-2.5 outline-none cursor-not-allowed"
-                  disabled
-                />
-              </div>
-              <div>
-                <label className="text-sm font-medium text-neutral-500">Binance Secret Key</label>
-                <input
-                  type="password"
-                  placeholder="••••••••••••••••••••••••"
-                  className="w-full mt-1 bg-black/5 dark:bg-white/5 border border-black/10 dark:border-white/10 rounded-xl px-4 py-2.5 outline-none cursor-not-allowed"
-                  disabled
-                />
-              </div>
-              <button type="submit" className="w-full border border-border bg-surface hover:bg-surface-secondary text-neutral-600 dark:text-neutral-300 rounded-none bg-neutral-500/10 text-neutral-500 py-3 font-semibold mt-4">
-                Update Exchange Keys
-              </button>
-            </form>
-          </div>
+          <CoinDcxSettingsPanel />
         </div>
       </div>
     </DashboardLayout>

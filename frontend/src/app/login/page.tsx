@@ -29,7 +29,6 @@ export default function LoginPage() {
     if (!res.ok) {
       throw new Error(data.detail || 'Login failed');
     }
-    document.cookie = `token=${data.token}; path=/; max-age=604800; SameSite=Lax`;
     router.push('/');
     router.refresh();
   };

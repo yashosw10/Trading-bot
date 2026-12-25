@@ -1,13 +1,10 @@
 import type { Metadata } from "next";
-import { Inter } from "next/font/google";
 import "./globals.css";
 import QueryProvider from "@/providers/QueryProvider";
 
 import { ThemeProvider } from "@/providers/ThemeProvider";
 import GlobalAlerts from "@/components/layout/GlobalAlerts";
 import { Toaster } from "react-hot-toast";
-
-const inter = Inter({ subsets: ["latin"] });
 
 export const metadata: Metadata = {
   title: "Trading Bot | Liquid Glass",
@@ -21,7 +18,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" suppressHydrationWarning>
-      <body suppressHydrationWarning className={`${inter.className} min-h-screen antialiased selection:bg-blue-500/30`}>
+      <body suppressHydrationWarning className="font-sans min-h-screen antialiased selection:bg-blue-500/30">
         
         <ThemeProvider attribute="class" defaultTheme="system" enableSystem>
           <QueryProvider>
